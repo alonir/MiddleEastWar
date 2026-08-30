@@ -493,10 +493,63 @@ let warArrowLayers = [];
 let currentUser = null;
 
 const translations = {
-    en: { pop: "Pop", army_reg: "Regular Army", army_res: "Reserves", tanks: "Tanks", aircraft: "Aircraft", navy: "Navy", subs: "Submarines", restart: "Restart Game" },
-    he: { pop: "אוכלוסייה", army_reg: "צבא סדיר", army_res: "מילואים", tanks: "טנקים", aircraft: "מטוסים", navy: "חיל הים", subs: "צוללות", restart: "אפס משחק" },
-    ar: { pop: "السكان", army_reg: "الجيش النظامي", army_res: "الاحتياط", tanks: "دبابات", aircraft: "طائرات", navy: "البحرية", subs: "غواصات", restart: "إعادة تعيين" }
+    en: {
+        pop: "Pop", army_reg: "Regular Army", army_res: "Reserves", tanks: "Tanks", aircraft: "Aircraft", navy: "Navy", subs: "Submarines",
+        restart: "Restart Game", soundOn: "Sound On", soundOff: "Sound Off"
+    },
+    he: {
+        pop: "אוכלוסייה", army_reg: "צבא סדיר", army_res: "מילואים", tanks: "טנקים", aircraft: "מטוסים", navy: "חיל הים", subs: "צוללות",
+        restart: "אפס משחק", soundOn: "צליל פועל", soundOff: "צליל כבוי"
+    },
+    ar: {
+        pop: "السكان", army_reg: "الجيش النظامي", army_res: "الاحتياط", tanks: "دبابات", aircraft: "طائرات", navy: "البحرية", subs: "غواصات",
+        restart: "إعادة تعيين", soundOn: "الصوت تشغيل", soundOff: "الصوت إيقاف"
+    }
 };
+
+const SOUND_PREF_KEY = 'mew_sound_enabled';
+let soundEnabled = false;
+
+function loadSoundPreference() {
+    try {
+        soundEnabled = localStorage.getItem(SOUND_PREF_KEY) === '1';
+    } catch (_) {
+        soundEnabled = false;
+    }
+}
+
+function saveSoundPreference() {
+    try {
+        localStorage.setItem(SOUND_PREF_KEY, soundEnabled ? '1' : '0');
+    } catch (_) {
+        // ignore storage failures
+    }
+}
+
+function updateSoundToggleButton() {
+    const btn = document.getElementById('sound-toggle-btn');
+    if (!btn) return;
+    const labels = translations[currentLanguage] || translations.en;
+    btn.classList.toggle('sound-on', soundEnabled);
+    btn.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
+    btn.setAttribute('aria-label', soundEnabled ? labels.soundOn : labels.soundOff);
+    btn.title = soundEnabled ? labels.soundOn : labels.soundOff;
+    btn.textContent = soundEnabled ? '🔊' : '🔇';
+}
+
+function toggleSoundEnabled() {
+    soundEnabled = !soundEnabled;
+    saveSoundPreference();
+    updateSoundToggleButton();
+    if (!soundEnabled) {
+        stopIsraelHitAlarm();
+    } else {
+        // Unlock audio on the same user gesture
+        getIsraelAlarmAudioContext();
+    }
+}
+
+loadSoundPreference();
 
 // --- Game State (loaded from server on boot) ---
 let gameState = {
@@ -1217,6 +1270,7 @@ function renderCountryList() {
         endTurnBtn.textContent = 'End Turn';
         restartGameBtn.textContent = 'Restart Game';
     }
+    updateSoundToggleButton();
 
     const sortedCountries = [
         countries.find(c => c.id === 'israel'),
@@ -1795,6 +1849,16 @@ function applyWarZoneLoadout() {
     setSideDice('defender', getSideOption('defender')?.dice || [6, 6]);
 }
 
+/** After a combat roll, clear tactics so the player picks again for the next roll. */
+function prepareNextWarZoneOptionChoice() {
+    if (warZoneBattleOver() || warZoneRollsRemaining() <= 0) return;
+    warZoneAttackerOptionId = null;
+    warZoneDefenderOptionId = null;
+    warZoneForceRerollDone = { attacker: false, defender: false };
+    // Keep last dice faces visible; lock rolling until a new option is chosen.
+    warZoneRoundResolved = true;
+}
+
 function warZoneCopy() {
     if (currentLanguage === 'he') {
         return {
@@ -1804,7 +1868,8 @@ function warZoneCopy() {
             vs: 'נגד',
             offensive: 'התקפה',
             defensive: 'הגנה',
-            choose: 'בחרו אפשרות התקפה או הגנה',
+            choose: 'בחרו אפשרות התקפה או הגנה לכל הטלה',
+            chooseNext: 'בחרו אפשרות חדשה להטלה הבאה',
             opponentPicked: 'היריב בחר',
             yourPick: 'הבחירה שלך',
             waitingOpponent: 'ממתינים לבחירת היריב',
@@ -1829,7 +1894,8 @@ function warZoneCopy() {
             vs: 'ضد',
             offensive: 'هجوم',
             defensive: 'دفاع',
-            choose: 'اختر خيار هجوم أو دفاع',
+            choose: 'اختر خيار هجوم أو دفاع لكل رمية',
+            chooseNext: 'اختر خياراً جديداً للرمية التالية',
             opponentPicked: 'اختار الخصم',
             yourPick: 'اختيارك',
             waitingOpponent: 'بانتظار اختيار الخصم',
@@ -1853,7 +1919,8 @@ function warZoneCopy() {
         vs: 'vs',
         offensive: 'Offensive',
         defensive: 'Defensive',
-        choose: 'Choose an offensive or defensive option',
+        choose: 'Choose an offensive or defensive option for each roll',
+        chooseNext: 'Choose a new option for the next roll',
         opponentPicked: 'Opponent chose',
         yourPick: 'Your pick',
         waitingOpponent: 'Waiting for opponent',
@@ -2015,68 +2082,371 @@ function showWarZoneStrikeToast(message) {
     clearTimeout(showWarZoneStrikeToast._hideTimer);
     showWarZoneStrikeToast._hideTimer = setTimeout(() => {
         if (warZoneStrikeToastEl) warZoneStrikeToastEl.style.display = 'none';
-    }, 2800);
+    }, 3200);
 }
 
-function animateStrikeOnIsrael(fromCoords, target, weapon) {
-    if (!map || !fromCoords || !target?.coords) return;
+let israelAlarmAudioCtx = null;
+let israelAlarmNodes = null;
+let israelAlarmStopTimer = null;
 
-    const startPoint = map.latLngToLayerPoint(L.latLng(fromCoords[0], fromCoords[1]));
-    const jitter = () => (Math.random() * 18) - 9;
-    const endPoint = map.latLngToLayerPoint(L.latLng(target.coords[0], target.coords[1]));
-    const dx = endPoint.x - startPoint.x;
-    const dy = endPoint.y - startPoint.y;
-    const angle = Math.atan2(dy, dx) * (180 / Math.PI);
-    const isMissile = weapon === 'missile';
-    const speed = isMissile ? 1400 + Math.random() * 400 : 1800 + Math.random() * 500;
-    const emojiOffset = 45;
-    const copy = warZoneCopy();
+function getIsraelAlarmAudioContext() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!israelAlarmAudioCtx) {
+        israelAlarmAudioCtx = new AudioCtx();
+    }
+    if (israelAlarmAudioCtx.state === 'suspended') {
+        israelAlarmAudioCtx.resume().catch(() => {});
+    }
+    return israelAlarmAudioCtx;
+}
+
+function stopIsraelHitAlarm() {
+    if (israelAlarmStopTimer) {
+        clearTimeout(israelAlarmStopTimer);
+        israelAlarmStopTimer = null;
+    }
+    if (!israelAlarmNodes) return;
+    const { oscillators, gains, lfo, lfoGain, master, ctx } = israelAlarmNodes;
+    israelAlarmNodes = null;
+    try {
+        const now = ctx.currentTime;
+        master.gain.cancelScheduledValues(now);
+        master.gain.setValueAtTime(Math.max(master.gain.value, 0.0001), now);
+        master.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+        const stopAt = now + 0.5;
+        oscillators.forEach((osc) => {
+            try { osc.stop(stopAt); } catch (_) { /* already stopped */ }
+        });
+        if (lfo) {
+            try { lfo.stop(stopAt); } catch (_) { /* already stopped */ }
+        }
+        setTimeout(() => {
+            try {
+                oscillators.forEach((osc) => osc.disconnect());
+                gains.forEach((g) => g.disconnect());
+                if (Array.isArray(lfoGain)) {
+                    lfoGain.forEach((g) => g.disconnect());
+                } else if (lfoGain) {
+                    lfoGain.disconnect();
+                }
+                if (lfo) lfo.disconnect();
+                master.disconnect();
+            } catch (_) { /* ignore */ }
+        }, 600);
+    } catch (_) {
+        // ignore already-stopped nodes
+    }
+}
+
+function playIsraelHitAlarm(durationMs = 5000) {
+    if (!soundEnabled) return;
+    const ctx = getIsraelAlarmAudioContext();
+    if (!ctx) return;
+
+    stopIsraelHitAlarm();
+
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(0.0001, now);
+    master.gain.exponentialRampToValueAtTime(0.24, now + 0.2);
+    master.connect(ctx.destination);
+
+    // Slow rising/falling wail (Israeli-style צפירה)
+    const lfo = ctx.createOscillator();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(0.28, now);
+
+    // Thick stack: sub + body + grit + high partials
+    const layers = [
+        { type: 'sawtooth', freq: 245, gain: 0.30 },
+        { type: 'square', freq: 490, gain: 0.22 },
+        { type: 'sawtooth', freq: 490, gain: 0.26 },
+        { type: 'triangle', freq: 735, gain: 0.14 },
+        { type: 'sawtooth', freq: 980, gain: 0.09 }
+    ];
+
+    const oscillators = [];
+    const gains = [];
+    const lfoGains = [];
+
+    layers.forEach((layer) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        const layerLfoGain = ctx.createGain();
+        osc.type = layer.type;
+        osc.frequency.setValueAtTime(layer.freq, now);
+        // Proportional sweep so all voices rise/fall together (~±48%)
+        layerLfoGain.gain.setValueAtTime(layer.freq * 0.48, now);
+        lfo.connect(layerLfoGain);
+        layerLfoGain.connect(osc.frequency);
+        g.gain.setValueAtTime(layer.gain, now);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(now);
+        oscillators.push(osc);
+        gains.push(g);
+        lfoGains.push(layerLfoGain);
+    });
+
+    lfo.start(now);
+    israelAlarmNodes = { oscillators, gains, lfo, lfoGain: lfoGains, master, ctx };
+
+    israelAlarmStopTimer = setTimeout(() => {
+        stopIsraelHitAlarm();
+    }, durationMs);
+}
+
+function setWarZoneStrikeCinematic(active) {
+    if (warZonePanel) {
+        warZonePanel.classList.toggle('strike-cinematic', active);
+    }
+    if (israelDiplomacyPanel) {
+        israelDiplomacyPanel.classList.toggle('strike-cinematic', active);
+    }
+}
+
+function getStrikeWeaponVisual(weapon, uid = '0') {
+    if (weapon === 'missile') {
+        return {
+            kind: 'missile',
+            toastIcon: '🚀',
+            className: 'missile',
+            count: 3,
+            html: `
+                <div class="strike-weapon-body">
+                    <svg class="strike-weapon-svg" viewBox="0 0 140 36" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="missileBodyGrad-${uid}" x1="0" y1="0" x2="1" y2="0">
+                                <stop offset="0%" stop-color="#3f3f46"/>
+                                <stop offset="35%" stop-color="#a1a1aa"/>
+                                <stop offset="70%" stop-color="#d4d4d8"/>
+                                <stop offset="100%" stop-color="#fafafa"/>
+                            </linearGradient>
+                            <linearGradient id="missileFlameGrad-${uid}" x1="1" y1="0" x2="0" y2="0">
+                                <stop offset="0%" stop-color="#fde047"/>
+                                <stop offset="45%" stop-color="#f97316"/>
+                                <stop offset="100%" stop-color="#ef4444" stop-opacity="0"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M18 18 C28 8, 48 6, 78 8 L118 12 C124 13, 128 15, 132 18 C128 21, 124 23, 118 24 L78 28 C48 30, 28 28, 18 18 Z" fill="url(#missileBodyGrad-${uid})" stroke="#27272a" stroke-width="1"/>
+                        <path d="M78 8 L92 2 L92 10 Z" fill="#52525b"/>
+                        <path d="M78 28 L92 34 L92 26 Z" fill="#52525b"/>
+                        <path d="M34 11 L42 4 L46 11 Z" fill="#71717a"/>
+                        <path d="M34 25 L42 32 L46 25 Z" fill="#71717a"/>
+                        <rect x="100" y="14" width="10" height="8" rx="1" fill="#18181b" opacity="0.55"/>
+                        <ellipse class="strike-flame" cx="12" cy="18" rx="14" ry="7" fill="url(#missileFlameGrad-${uid})"/>
+                    </svg>
+                    <span class="strike-contrail"></span>
+                </div>
+            `
+        };
+    }
+    return {
+        kind: 'drone',
+        toastIcon: '✈️',
+        className: 'drone',
+        count: 2,
+        html: `
+            <div class="strike-weapon-body">
+                <svg class="strike-weapon-svg" viewBox="0 0 150 60" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="droneBodyGrad-${uid}" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stop-color="#1f2937"/>
+                            <stop offset="50%" stop-color="#4b5563"/>
+                            <stop offset="100%" stop-color="#9ca3af"/>
+                        </linearGradient>
+                    </defs>
+                    <ellipse cx="78" cy="30" rx="46" ry="8" fill="url(#droneBodyGrad-${uid})" stroke="#111827" stroke-width="1"/>
+                    <path d="M40 30 L78 8 L108 28 L78 26 Z" fill="#374151" stroke="#111827" stroke-width="0.8"/>
+                    <path d="M40 30 L78 52 L108 32 L78 34 Z" fill="#4b5563" stroke="#111827" stroke-width="0.8"/>
+                    <path d="M118 24 L138 30 L118 36 Z" fill="#6b7280" stroke="#111827" stroke-width="0.7"/>
+                    <path d="M28 22 L18 12 L34 28 Z" fill="#6b7280"/>
+                    <path d="M28 38 L18 48 L34 32 Z" fill="#6b7280"/>
+                    <rect x="58" y="26" width="22" height="8" rx="2" fill="#111827" opacity="0.65"/>
+                    <circle cx="96" cy="30" r="2.4" fill="#67e8f9"/>
+                    <path class="strike-drone-prop" d="M22 30 L8 24 M22 30 L8 36" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+                <span class="strike-contrail drone"></span>
+            </div>
+        `
+    };
+}
+
+function animateMapProjectile(startLatLng, endLatLng, { html, className, duration, onDone }) {
+    const container = map.getContainer();
+    const el = document.createElement('div');
+    el.className = `strike-projectile ${className}`;
+    el.innerHTML = html;
+    container.appendChild(el);
+
+    const start = L.latLng(startLatLng);
+    const end = L.latLng(endLatLng);
+    const t0 = performance.now();
+
+    const update = (now) => {
+        const t = Math.min(1, (now - t0) / duration);
+        const lat = start.lat + (end.lat - start.lat) * t;
+        const lng = start.lng + (end.lng - start.lng) * t;
+        const pt = map.latLngToContainerPoint([lat, lng]);
+        const nextLat = start.lat + (end.lat - start.lat) * Math.min(1, t + 0.02);
+        const nextLng = start.lng + (end.lng - start.lng) * Math.min(1, t + 0.02);
+        const nextPt = map.latLngToContainerPoint([nextLat, nextLng]);
+        // SVG noses point right (0° = east)
+        const rot = Math.atan2(nextPt.y - pt.y, nextPt.x - pt.x) * (180 / Math.PI);
+        el.style.left = `${pt.x}px`;
+        el.style.top = `${pt.y}px`;
+        el.style.transform = `translate(-50%, -50%) rotate(${rot}deg) scale(${0.9 + t * 0.25})`;
+        if (t < 1) {
+            requestAnimationFrame(update);
+        } else if (typeof onDone === 'function') {
+            onDone(el);
+        } else {
+            el.remove();
+        }
+    };
+    requestAnimationFrame(update);
+    return el;
+}
+
+function showStrikeImpactMarker(target, weapon, hitPrefix) {
     const siteName = target.name[currentLanguage] || target.name.en;
-    const hitPrefix = isMissile ? copy.missileHit : copy.droneHit;
-
-    const el = L.DomUtil.create('div', `attack-emoji israel-strike ${isMissile ? 'missile' : 'drone'}`);
-    el.textContent = isMissile ? '🚀' : '🛸';
-    el.style.left = `${startPoint.x}px`;
-    el.style.top = `${startPoint.y}px`;
-    el.style.transform = `rotate(${angle + emojiOffset}deg) scale(0.4)`;
-    el.style.transition = `left ${speed / 1000}s linear, top ${speed / 1000}s linear, transform 0.25s ease-out`;
-    map.getPanes().overlayPane.appendChild(el);
-    el.getBoundingClientRect();
-
-    el.style.transform = `rotate(${angle + emojiOffset}deg) scale(1.15)`;
-    el.style.left = `${endPoint.x + jitter()}px`;
-    el.style.top = `${endPoint.y + jitter()}px`;
+    const icon = L.divIcon({
+        className: 'strike-impact-icon',
+        html: `
+            <div class="strike-impact">
+                <div class="strike-impact-ring"></div>
+                <div class="strike-impact-ring delay"></div>
+                <div class="strike-impact-fire">
+                    <span class="fire-core"></span>
+                    <span class="fire-mid"></span>
+                    <span class="fire-smoke"></span>
+                </div>
+                <div class="strike-impact-crosshair"></div>
+                <div class="strike-impact-label">${hitPrefix} ${siteName}</div>
+            </div>
+        `,
+        iconSize: [200, 200],
+        iconAnchor: [100, 100]
+    });
+    const marker = L.marker(target.coords, {
+        icon,
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: 2500
+    }).addTo(map);
 
     setTimeout(() => {
-        el.textContent = '💥';
-        el.style.transform = 'rotate(0deg) scale(2.2)';
-        el.classList.add('impact');
+        map.removeLayer(marker);
+    }, 4200);
+    return marker;
+}
 
-        const label = L.DomUtil.create('div', 'israel-strike-map-label');
-        label.textContent = `${hitPrefix} ${siteName}`;
-        label.style.left = `${endPoint.x}px`;
-        label.style.top = `${endPoint.y - 28}px`;
-        map.getPanes().overlayPane.appendChild(label);
+function launchStrikeVolleyAtTarget(fromCoords, target, weapon) {
+    const meta = getStrikeWeaponVisual(weapon, 'meta');
+    const copy = warZoneCopy();
+    const siteName = target.name[currentLanguage] || target.name.en;
+    const hitPrefix = weapon === 'missile' ? copy.missileHit : copy.droneHit;
+    const end = L.latLng(target.coords[0], target.coords[1]);
+    const from = L.latLng(fromCoords[0], fromCoords[1]);
+    const isDrone = weapon === 'drone';
 
-        showWarZoneStrikeToast(`${isMissile ? '🚀' : '🛸'} ${hitPrefix} ${siteName}`);
+    const dirLat = end.lat - from.lat;
+    const dirLng = end.lng - from.lng;
+    const dist = Math.sqrt(dirLat * dirLat + dirLng * dirLng) || 1;
+    // Drones approach from farther out so the slow flight is visible longer
+    const approachDeg = isDrone ? 0.09 : 0.055;
+    const baseStart = L.latLng(
+        end.lat - (dirLat / dist) * approachDeg,
+        end.lng - (dirLng / dist) * approachDeg
+    );
 
+    showWarZoneStrikeToast(`${meta.toastIcon} ${hitPrefix} ${siteName}`);
+
+    let finished = 0;
+    const total = meta.count;
+    const flightDuration = isDrone ? 4200 : 1400;
+    const flightStagger = isDrone ? 700 : 220;
+    const launchGap = isDrone ? 900 : 260;
+
+    for (let i = 0; i < total; i++) {
+        const visual = getStrikeWeaponVisual(weapon, `${Date.now()}-${i}`);
+        const spread = (i - (total - 1) / 2) * (isDrone ? 0.012 : 0.008);
+        const start = L.latLng(
+            baseStart.lat + spread * (dirLng / dist),
+            baseStart.lng - spread * (dirLat / dist)
+        );
+        const impact = L.latLng(
+            end.lat + (Math.random() * 0.0024 - 0.0012),
+            end.lng + (Math.random() * 0.0024 - 0.0012)
+        );
         setTimeout(() => {
-            el.remove();
-            label.remove();
-        }, 1200);
-    }, speed);
+            animateMapProjectile(start, impact, {
+                html: visual.html,
+                className: visual.className,
+                duration: flightDuration + i * flightStagger,
+                onDone: (el) => {
+                    el.classList.add('impact');
+                    el.innerHTML = '<div class="strike-flash-burst"></div>';
+                    el.style.transform = 'translate(-50%, -50%) rotate(0deg) scale(1)';
+                    finished += 1;
+                    if (finished === 1) {
+                        showStrikeImpactMarker(target, weapon, hitPrefix);
+                    }
+                    setTimeout(() => el.remove(), 450);
+                }
+            });
+        }, i * launchGap);
+    }
+
+    // How long the cinematic should hold before restoring the map view
+    return isDrone ? 7800 : 4800;
 }
 
 function playIsraelLossStrikes(lossCount) {
-    if (lossCount <= 0 || !warZoneCountry) return;
-    const fromCoords = warZoneCountry.coords;
-    const strikes = Math.min(Math.max(1, lossCount), 2);
-    const targets = pickRandomIsraelStrikeTargets(strikes);
+    if (lossCount <= 0 || !warZoneCountry || !map) return;
 
-    targets.forEach((target, index) => {
-        const weapon = Math.random() < 0.55 ? 'missile' : 'drone';
-        setTimeout(() => animateStrikeOnIsrael(fromCoords, target, weapon), index * 350);
-    });
+    const fromCoords = warZoneCountry.coords;
+    const target = pickRandomIsraelStrikeTargets(1)[0];
+    if (!target) return;
+
+    const weapon = Math.random() < 0.55 ? 'missile' : 'drone';
+    const prevCenter = map.getCenter();
+    const prevZoom = map.getZoom();
+    const strikeZoom = 16;
+
+    if (playIsraelLossStrikes._restoreTimer) {
+        clearTimeout(playIsraelLossStrikes._restoreTimer);
+    }
+    if (playIsraelLossStrikes._arriveHandler) {
+        map.off('moveend', playIsraelLossStrikes._arriveHandler);
+        playIsraelLossStrikes._arriveHandler = null;
+    }
+
+    setWarZoneStrikeCinematic(true);
+    playIsraelHitAlarm(weapon === 'drone' ? 7500 : 5200);
+
+    let launched = false;
+    const onArrived = () => {
+        if (launched) return;
+        launched = true;
+        if (playIsraelLossStrikes._arriveHandler) {
+            map.off('moveend', playIsraelLossStrikes._arriveHandler);
+            playIsraelLossStrikes._arriveHandler = null;
+        }
+        const holdMs = launchStrikeVolleyAtTarget(fromCoords, target, weapon);
+
+        playIsraelLossStrikes._restoreTimer = setTimeout(() => {
+            stopIsraelHitAlarm();
+            setWarZoneStrikeCinematic(false);
+            map.flyTo(prevCenter, prevZoom, { duration: 1.25, easeLinearity: 0.25 });
+        }, holdMs);
+    };
+
+    playIsraelLossStrikes._arriveHandler = onArrived;
+    map.on('moveend', onArrived);
+    map.flyTo(target.coords, strikeZoom, { duration: 1.6, easeLinearity: 0.22 });
+    setTimeout(onArrived, 1900);
 }
 
 function resolveWarZoneCombat() {
@@ -2139,15 +2509,20 @@ function renderWarZoneDice() {
     const defenderName = warZoneCountry ? warZoneCountry.name[currentLanguage] : '';
     const battleOver = warZoneBattleOver();
     const rollsLeft = warZoneRollsRemaining();
-    const canPick = !battleOver && rollsLeft > 0 && !warZoneIsResolving;
+    const canPick = !battleOver && rollsLeft > 0;
+    const needsNewChoice = canPick && !warZoneChoicesReady();
     const opponent = getSideOption('defender');
     const opponentText = opponent ? warZoneOptionText(opponent) : null;
+    const chooseHint = needsNewChoice && getWarZoneRollsUsed() > 0
+        ? copy.chooseNext
+        : copy.choose;
 
     const renderDie = (die, index) => {
         const shown = die.value || 6;
         const dense = shown >= 10;
         const faceClass = `war-zone-die-face ${die.role}${dense ? ' pips-10' : ''}`;
         const dieEnabled = canPick
+            && warZoneChoicesReady()
             && !warZoneRoundResolved
             && die.raw == null;
         return `<button type="button" class="${faceClass}" data-die-index="${index}" ${dieEnabled ? '' : 'disabled'} aria-label="Roll d${die.sides}">${diePipHtml(shown)}</button>`;
@@ -2160,7 +2535,7 @@ function renderWarZoneDice() {
             <div class="war-zone-dice-pair">
                 ${attackerDice.map((die) => renderDie(die, warZoneDice.indexOf(die))).join('')}
             </div>
-            <p class="war-zone-choose-hint">${copy.choose}</p>
+            <p class="war-zone-choose-hint">${chooseHint}</p>
             <div class="war-zone-options-grid">
                 <div class="war-zone-options-col offensive">
                     ${optionButtonsHtml(copy.offensive, WAR_ZONE_OFFENSE, 'offensive')}
@@ -2262,7 +2637,6 @@ function rollWarZoneDie(index) {
     if (warZoneBattleOver() || warZoneIsResolving) return;
     if (warZoneRoundResolved) return;
     if (!warZoneChoicesReady()) return;
-    // Completing the set spends a roll; starting faces requires rolls remaining.
     if (!warZoneAllDiceRolled() && warZoneRollsRemaining() <= 0) return;
 
     const die = warZoneDice[index];
@@ -2273,7 +2647,6 @@ function rollWarZoneDie(index) {
 
     if (warZoneAllDiceRolled()) {
         if (!beginWarZoneCombatRoll()) {
-            // Should not happen; undo this die if no rolls left.
             die.raw = null;
             applyWarZoneRollModifiers();
             renderWarZoneDice();
@@ -2282,6 +2655,7 @@ function rollWarZoneDie(index) {
         try {
             resolveWarZoneCombat();
             warZoneRoundResolved = true;
+            prepareNextWarZoneOptionChoice();
         } finally {
             endWarZoneCombatRoll();
         }
@@ -2307,15 +2681,16 @@ function rollAllWarZoneDice() {
         applyWarZoneRollModifiers();
         resolveWarZoneCombat();
         warZoneRoundResolved = true;
-        renderWarZoneDice();
-        warZoneDiceEl?.querySelectorAll('.war-zone-die-face').forEach((face) => {
-            face.classList.remove('rolling');
-            void face.offsetWidth;
-            face.classList.add('rolling');
-        });
+        prepareNextWarZoneOptionChoice();
     } finally {
         endWarZoneCombatRoll();
     }
+    renderWarZoneDice();
+    warZoneDiceEl?.querySelectorAll('.war-zone-die-face').forEach((face) => {
+        face.classList.remove('rolling');
+        void face.offsetWidth;
+        face.classList.add('rolling');
+    });
 }
 
 function openWarZonePanel(country) {
@@ -2914,6 +3289,14 @@ async function restartGame() {
 document.getElementById('end-turn-btn').addEventListener('click', endTurn);
 document.getElementById('restart-game-btn').addEventListener('click', restartGame);
 document.getElementById('logout-btn').addEventListener('click', logout);
+const soundToggleBtn = document.getElementById('sound-toggle-btn');
+if (soundToggleBtn) {
+    soundToggleBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        toggleSoundEnabled();
+    });
+}
+updateSoundToggleButton();
 // -----------------------------------------------
 
 // --- Init: Load state from server then boot the game ---
