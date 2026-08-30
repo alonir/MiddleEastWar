@@ -13,6 +13,9 @@ const LEGACY_JSON_DB_PATH = path.join(__dirname, 'game.db.json');
 const DEFAULT_STATE = {
     turn: 1,
     warDeclaredThisTurn: false,
+    warZoneRollsThisTurn: 0,
+    warZoneCountryThisTurn: null,
+    forceBlocks: {},
     diplomacy: {
         egypt: 'peace',
         jordan: 'peace',

@@ -38,6 +38,11 @@ html {
     /* Ensure it pops on top */
 }
 
+.country-label:has(.defeated):hover {
+    color: #f8fafc;
+    text-shadow: 0 0 4px #000, 0 0 8px #000;
+}
+
 .country-marker-container {
     display: flex;
     flex-direction: column;
@@ -53,6 +58,27 @@ html {
     border-radius: 2px;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.35);
     flex-shrink: 0;
+}
+
+.surrender-flag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.75));
+    flex-shrink: 0;
+}
+
+.surrender-flag svg {
+    display: block;
+}
+
+.country-marker-container.defeated {
+    gap: 4px;
+}
+
+.country-marker-container.defeated .country-name-with-status {
+    color: #f8fafc;
 }
 
 .country-name-with-status {
@@ -373,11 +399,474 @@ html {
 
 .israel-diplomacy-row {
     display: grid;
-    grid-template-columns: minmax(140px, 1.4fr) minmax(90px, auto) minmax(160px, 180px);
-    gap: 14px;
+    grid-template-columns: minmax(140px, 1.4fr) minmax(90px, auto) auto minmax(140px, 180px);
+    gap: 10px;
     align-items: center;
     padding: 12px 16px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.israel-diplomacy-war-zone {
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid rgba(248, 113, 113, 0.45);
+    background: rgba(185, 28, 28, 0.35);
+    color: white;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.israel-diplomacy-war-zone:hover {
+    background: rgba(220, 38, 38, 0.55);
+}
+
+/* --- War Zone Panel --- */
+#war-zone-panel {
+    position: absolute;
+    top: 3vh;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(900px, 96vw);
+    max-height: 94vh;
+    background: rgba(10, 15, 20, 0.96);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 10px;
+    color: white;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+    z-index: 2600;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+    padding-bottom: 8px;
+}
+
+#war-zone-panel.visible {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+#war-zone-panel.diplomacy-dragged {
+    transform: none;
+}
+
+#war-zone-title {
+    margin: 0;
+    padding: 10px 36px 2px 12px;
+    font-size: 16px;
+    text-align: center;
+    cursor: move;
+    user-select: none;
+    flex-shrink: 0;
+}
+
+#war-zone-subtitle {
+    margin: 0;
+    padding: 0 12px 6px;
+    font-size: 12px;
+    color: #94a3b8;
+    text-align: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    flex-shrink: 0;
+}
+
+#war-zone-rolls,
+.war-zone-rolls {
+    margin: 0;
+    padding: 6px 12px 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: #e2e8f0;
+    text-align: center;
+    flex-shrink: 0;
+}
+
+.war-zone-rolls.exhausted {
+    color: #fbbf24;
+}
+
+.israel-diplomacy-war-zone:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+#war-zone-result,
+.war-zone-result {
+    margin: 8px 12px 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    text-align: center;
+    border: 1px solid rgba(250, 204, 21, 0.55);
+    background: rgba(250, 204, 21, 0.16);
+    flex-shrink: 0;
+}
+
+.war-zone-result.attacker {
+    border-color: rgba(96, 165, 250, 0.7);
+    background: rgba(37, 99, 235, 0.28);
+}
+
+.war-zone-result.defender {
+    border-color: rgba(248, 113, 113, 0.7);
+    background: rgba(185, 28, 28, 0.32);
+}
+
+.war-zone-result.draw {
+    border-color: rgba(148, 163, 184, 0.7);
+    background: rgba(71, 85, 105, 0.35);
+}
+
+.war-zone-result-over {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #e2e8f0;
+    margin-bottom: 4px;
+}
+
+.war-zone-result-winner {
+    font-size: 18px;
+    font-weight: 800;
+    color: #f8fafc;
+    line-height: 1.2;
+}
+
+#war-zone-dice.battle-over .war-zone-option {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+#war-zone-dice {
+    display: grid;
+    grid-template-columns: 1.35fr 0.9fr;
+    gap: 8px;
+    padding: 8px 12px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    align-items: start;
+}
+
+.war-zone-side.attacker .war-zone-choose-hint {
+    margin: 8px 0 6px;
+}
+
+.war-zone-side.attacker .war-zone-options-grid {
+    grid-template-columns: 1fr 1fr;
+}
+
+.war-zone-side.defender .war-zone-pick {
+    margin-top: 8px;
+}
+
+.war-zone-side {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 6px 8px;
+}
+
+.war-zone-side-title {
+    font-size: 12px;
+    font-weight: 700;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    justify-content: center;
+}
+
+.war-zone-forces {
+    margin: 0 0 6px;
+}
+
+.war-zone-forces-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: #cbd5e1;
+    text-align: center;
+    margin-bottom: 4px;
+}
+
+.war-zone-forces-hint {
+    margin-top: 3px;
+    font-size: 9px;
+    color: #64748b;
+    text-align: center;
+    line-height: 1.2;
+}
+
+.war-zone-force-blocks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+    justify-content: center;
+    max-height: 48px;
+    overflow: hidden;
+}
+
+.war-zone-force-block {
+    width: 7px;
+    height: 7px;
+    border-radius: 1px;
+    background: #3b82f6;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28);
+    flex-shrink: 0;
+}
+
+.war-zone-side.defender .war-zone-force-block {
+    background: #ef4444;
+}
+
+.war-zone-force-block.lost {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px rgba(148, 163, 184, 0.55);
+    opacity: 0.4;
+}
+
+.war-zone-side.attacker .war-zone-side-title {
+    color: #93c5fd;
+}
+
+.war-zone-side.defender .war-zone-side-title {
+    color: #fca5a5;
+}
+
+.war-zone-dice-pair {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+}
+
+.war-zone-die-face {
+    width: 52px;
+    height: 52px;
+    padding: 6px;
+    border: none;
+    border-radius: 10px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    place-items: center;
+    cursor: pointer;
+    user-select: none;
+    transform: perspective(220px) rotateX(8deg);
+    box-shadow:
+        inset 3px 3px 6px rgba(255, 255, 255, 0.35),
+        inset -4px -5px 8px rgba(0, 0, 0, 0.28),
+        0 8px 14px rgba(0, 0, 0, 0.4);
+}
+
+.war-zone-die-face.attacker {
+    background: linear-gradient(145deg, #60a5fa 0%, #1d4ed8 55%, #1e3a8a 100%);
+}
+
+.war-zone-die-face.defender {
+    background: linear-gradient(145deg, #f87171 0%, #dc2626 55%, #7f1d1d 100%);
+}
+
+.war-zone-die-face.pips-10 {
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+}
+
+.die-pip {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: transparent;
+}
+
+.die-pip.on {
+    background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e2e8f0 40%, #94a3b8 100%);
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.45);
+}
+
+#war-zone-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 12px 4px;
+    overflow: hidden;
+    min-height: 0;
+}
+
+.war-zone-choose-hint {
+    margin: 0;
+    text-align: center;
+    font-size: 12px;
+    color: #cbd5e1;
+    flex-shrink: 0;
+}
+
+.war-zone-options-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    min-height: 0;
+}
+
+#war-zone-dice.locked .war-zone-die-face,
+.war-zone-die-face:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+.war-zone-options-col {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px;
+    padding: 6px;
+}
+
+.war-zone-option-group-title {
+    margin: 0 0 4px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #94a3b8;
+}
+
+.war-zone-option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+    width: 100%;
+    margin: 0 0 4px;
+    padding: 4px 6px;
+    border-radius: 5px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: #e2e8f0;
+    cursor: pointer;
+    text-align: left;
+    font-size: 11px;
+    line-height: 1.2;
+}
+
+.war-zone-option:last-child {
+    margin-bottom: 0;
+}
+
+.war-zone-option.selected {
+    border-color: rgba(59, 130, 246, 0.7);
+    background: rgba(37, 99, 235, 0.28);
+}
+
+.war-zone-option.opponent-selected {
+    border-color: rgba(248, 113, 113, 0.85);
+    box-shadow: inset 0 0 0 1px rgba(248, 113, 113, 0.45);
+}
+
+.war-zone-option.selected.opponent-selected {
+    border-color: rgba(250, 204, 21, 0.8);
+}
+
+#war-zone-effects {
+    margin: 0 12px 6px;
+    min-height: 0;
+    font-size: 12px;
+    color: #e2e8f0;
+    flex-shrink: 0;
+}
+
+.war-zone-picks {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.war-zone-pick {
+    border-radius: 6px;
+    padding: 6px 8px;
+    text-align: left;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.war-zone-pick.yours {
+    background: rgba(37, 99, 235, 0.22);
+    border-color: rgba(96, 165, 250, 0.5);
+}
+
+.war-zone-pick.opponent {
+    background: rgba(185, 28, 28, 0.28);
+    border-color: rgba(248, 113, 113, 0.55);
+}
+
+.war-zone-pick-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #cbd5e1;
+    margin-bottom: 4px;
+}
+
+.war-zone-pick-name {
+    font-size: 13px;
+    font-weight: 800;
+}
+
+.war-zone-pick-effect {
+    margin-top: 1px;
+    font-size: 11px;
+    color: #f8fafc;
+    line-height: 1.25;
+}
+
+.war-zone-option-name {
+    font-weight: 700;
+}
+
+.war-zone-option-effect {
+    color: #cbd5e1;
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+    line-height: 1.2;
+}
+
+@keyframes war-die-roll {
+    0% { transform: perspective(220px) rotateX(8deg) rotate(-18deg) scale(0.9); }
+    50% { transform: perspective(220px) rotateX(8deg) rotate(14deg) scale(1.08); }
+    100% { transform: perspective(220px) rotateX(8deg) rotate(0deg) scale(1); }
+}
+
+#war-zone-roll-all {
+    align-self: center;
+    margin: 2px 0 2px;
+    padding: 6px 16px;
+    border: none;
+    border-radius: 6px;
+    background: #b91c1c;
+    color: white;
+    font-weight: 700;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+#war-zone-roll-all:hover:not(:disabled) {
+    background: #dc2626;
+}
+
+#war-zone-roll-all:disabled {
+    background: #6b7280;
+    cursor: not-allowed;
+    opacity: 0.7;
+    pointer-events: none;
 }
 
 .israel-diplomacy-name {
@@ -633,12 +1122,72 @@ html {
     text-shadow: 0 0 5px rgba(255,100,0,0.8);
 }
 
+.attack-emoji.israel-strike {
+    font-size: 32px;
+    z-index: 5200;
+    filter: drop-shadow(0 0 6px rgba(248, 113, 113, 0.85));
+}
+
+.attack-emoji.israel-strike.impact {
+    filter: drop-shadow(0 0 10px rgba(251, 146, 60, 0.95));
+}
+
+.israel-strike-map-label {
+    position: absolute;
+    transform: translate(-50%, -100%);
+    margin-top: -8px;
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(127, 29, 29, 0.92);
+    border: 1px solid rgba(252, 165, 165, 0.7);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+    pointer-events: none;
+    z-index: 5300;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    animation: strike-label-pop 0.35s ease-out;
+}
+
+@keyframes strike-label-pop {
+    from { opacity: 0; transform: translate(-50%, -70%) scale(0.85); }
+    to { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+}
+
+#war-zone-strike-toast {
+    margin: 6px 12px 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #fef2f2;
+    background: rgba(153, 27, 27, 0.88);
+    border: 1px solid rgba(248, 113, 113, 0.65);
+    flex-shrink: 0;
+}
+
+#war-zone-strike-toast.flash {
+    animation: war-zone-strike-flash 0.45s ease-out;
+}
+
+@keyframes war-zone-strike-flash {
+    0% { transform: scale(0.92); opacity: 0.4; }
+    60% { transform: scale(1.03); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
 .war-curved-arrow {
     filter: drop-shadow(0 2px 1.5px rgba(0, 0, 0, 0.4));
 }
 
 .country-border-war {
     filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.35));
+}
+
+.country-border-defeated {
+    filter: none;
 }
 
 .newspaper-content {
@@ -795,9 +1344,34 @@ html {
         gap: 6px;
     }
 
+    .israel-diplomacy-war-zone,
     .israel-diplomacy-action {
         width: 100%;
         min-width: 0;
+    }
+
+    #war-zone-panel {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        transform: translateY(120%);
+        width: calc(100vw - 20px);
+        margin: 0 10px 10px;
+        max-height: 92vh;
+        border-radius: 14px;
+        overflow: hidden;
+        transition: transform 0.24s ease, opacity 0.2s ease;
+    }
+
+    #war-zone-panel.visible {
+        transform: translateY(0);
+    }
+
+    #war-zone-dice,
+    .war-zone-picks,
+    .war-zone-options-grid {
+        grid-template-columns: 1fr 1fr;
     }
 
     .context-menu-close {

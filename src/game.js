@@ -79,16 +79,60 @@ function getCountryFlagHtml(countryId, size = 'sm') {
     return `<img class="country-flag country-flag-${size}" src="https://flagcdn.com/w40/${code}.png" srcset="https://flagcdn.com/w80/${code}.png 2x" width="${width}" height="${height}" alt="" loading="lazy" decoding="async" draggable="false" />`;
 }
 
+function isCountryDefeated(countryId) {
+    return (gameState?.diplomacy?.[countryId] || 'neutral') === 'conquered';
+}
+
+function getWhiteFlagHtml(size = 'md') {
+    const px = size === 'lg' ? 36 : (size === 'sm' ? 18 : 26);
+    return `<span class="surrender-flag surrender-flag-${size}" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="${px}" height="${px}">
+            <rect x="9" y="5" width="3.2" height="38" rx="1.2" fill="#d4d4d4" stroke="#1a1a1a" stroke-width="0.8"/>
+            <path d="M12.2 7.2 L40 13.4 L12.2 22.6 Z" fill="#ffffff" stroke="#1f2937" stroke-width="1.1" stroke-linejoin="round"/>
+        </svg>
+    </span>`;
+}
+
 /** @type {Record<string, L.Path>} */
 const countryBorderLayers = {};
 
+const GAZA_OUTLINE_LATLNGS = [
+    [31.216, 34.219],
+    [31.220, 34.267],
+    [31.259, 34.331],
+    [31.296, 34.375],
+    [31.324, 34.473],
+    [31.353, 34.548],
+    [31.371, 34.561],
+    [31.394, 34.543],
+    [31.538, 34.511],
+    [31.594, 34.489],
+    [31.590, 34.462],
+    [31.525, 34.418],
+    [31.355, 34.326],
+    [31.267, 34.268]
+];
+
 function getCountryBorderStyle(countryId) {
     const diplomacy = gameState?.diplomacy || {};
+    const status = diplomacy[countryId] || 'neutral';
+
+    if (status === 'conquered') {
+        return {
+            color: '#050505',
+            weight: 2,
+            opacity: 1,
+            fillColor: '#000000',
+            fillOpacity: 0.92,
+            interactive: false,
+            className: 'country-border country-border-defeated'
+        };
+    }
 
     // No custom Gaza outline. Skip Israel — its outline overlaps neighbors.
     const atWar = countryId !== 'israel'
         && countryId !== 'gaza_strip'
-        && (diplomacy[countryId] || 'neutral') === 'war';
+        && status === 'war';
 
     if (atWar) {
         return {
@@ -157,6 +201,14 @@ async function loadCountryBorderOutlines() {
         updateCountryBorderStyles();
     } catch (err) {
         console.warn('Could not load country border outlines; Gaza outline still available.', err);
+    }
+
+    if (!countryBorderLayers.gaza_strip) {
+        const gazaLayer = L.polygon(GAZA_OUTLINE_LATLNGS, {
+            pane: 'countryBorderPane',
+            ...getCountryBorderStyle('gaza_strip')
+        }).addTo(map);
+        registerCountryBorderLayer('gaza_strip', gazaLayer);
     }
 }
 
@@ -450,11 +502,63 @@ const translations = {
 let gameState = {
     turn: 1,
     warDeclaredThisTurn: false,
+    warZoneRollsThisTurn: 0,
+    warZoneCountryThisTurn: null,
+    forceBlocks: {},
     diplomacy: {}
 };
 let dynamicStrengthByCountry = {};
 
 loadCountryBorderOutlines();
+
+const WAR_ZONE_ROLLS_PER_TURN = 3;
+let warZoneCombatRollsUsedThisTurn = 0;
+let warZoneIsResolving = false;
+
+function ensureTurnActionFields() {
+    if (gameState.warZoneRollsThisTurn == null) gameState.warZoneRollsThisTurn = 0;
+    if (gameState.warZoneCountryThisTurn === undefined) gameState.warZoneCountryThisTurn = null;
+    if (!gameState.forceBlocks || typeof gameState.forceBlocks !== 'object') {
+        gameState.forceBlocks = {};
+    }
+}
+
+function syncWarZoneRollCounterFromState() {
+    ensureTurnActionFields();
+    warZoneCombatRollsUsedThisTurn = Math.max(
+        warZoneCombatRollsUsedThisTurn,
+        Number(gameState.warZoneRollsThisTurn) || 0
+    );
+}
+
+function hasTakenActionThisTurn() {
+    return Boolean(gameState.warDeclaredThisTurn);
+}
+
+function getWarZoneRollsUsed() {
+    syncWarZoneRollCounterFromState();
+    return warZoneCombatRollsUsedThisTurn;
+}
+
+function warZoneRollsRemaining() {
+    return Math.max(0, WAR_ZONE_ROLLS_PER_TURN - getWarZoneRollsUsed());
+}
+
+function canAccessWarZone(country) {
+    ensureTurnActionFields();
+    if (!country) return false;
+    if ((gameState.diplomacy[country.id] || 'neutral') !== 'war') return false;
+    if (isCountryDefeated(country.id) || isCountryDefeated('israel')) return false;
+    if (!hasTakenActionThisTurn()) return true;
+    return gameState.warZoneCountryThisTurn === country.id;
+}
+
+function canRollWarZoneDice() {
+    return warZoneChoicesReady()
+        && !warZoneBattleOver()
+        && !warZoneIsResolving
+        && warZoneRollsRemaining() > 0;
+}
 
 function getCountryStrength(countryId, diplomacyStatus) {
     if (dynamicStrengthByCountry[countryId] !== undefined) {
@@ -554,10 +658,18 @@ async function logout() {
 function endTurn() {
     gameState.turn++;
     gameState.warDeclaredThisTurn = false;
+    gameState.warZoneRollsThisTurn = 0;
+    gameState.warZoneCountryThisTurn = null;
+    warZoneCombatRollsUsedThisTurn = 0;
+    warZoneIsResolving = false;
     scheduleCloseContextMenu();
     console.log(`Turn ended. Now turn ${gameState.turn}`);
     saveState();
     renderCountryList();
+    if (warZonePanel?.classList.contains('visible')) {
+        updateWarZoneRollEnabled();
+        renderWarZoneDice();
+    }
     checkWinCondition();
 }
 
@@ -935,28 +1047,38 @@ function updateLabels(shouldRefreshStrengths = true) {
     const isRTL = currentLanguage === 'he' || currentLanguage === 'ar';
     const labels = translations[currentLanguage];
 
+    updateCountryBorderStyles();
+
     countries.forEach(country => {
         const isIsrael = country.id === 'israel';
         const diplomacyStatus = gameState.diplomacy[country.id] || 'neutral';
-        
+        const defeated = diplomacyStatus === 'conquered';
+
         let displayStatus = '';
-        if (diplomacyStatus === 'peace' && !isIsrael) {
+        if (diplomacyStatus === 'peace' && !isIsrael && !defeated) {
             displayStatus = '<span class="peace-icon">🤝</span>';
-        } else if (diplomacyStatus === 'war' && !isIsrael) {
+        } else if (diplomacyStatus === 'war' && !isIsrael && !defeated) {
             displayStatus = '<span class="hostile-icon" style="font-size: 16px;">⚔️</span>';
-        } else if (diplomacyStatus === 'hostile' && !isIsrael) {
+        } else if (diplomacyStatus === 'hostile' && !isIsrael && !defeated) {
             displayStatus = '<span class="hostile-icon">🔥</span>';
-        } else if (diplomacyStatus === 'neutral' && !isIsrael) {
+        } else if (diplomacyStatus === 'neutral' && !isIsrael && !defeated) {
             displayStatus = '<span class="neutral-icon">❌</span>';
         }
 
-        const strength = getCountryStrength(country.id, diplomacyStatus);
+        const strength = defeated ? 0 : getCountryStrength(country.id, diplomacyStatus);
         let color = '#f44336'; // red
         if (strength > 80) color = '#4CAF50'; // green
         else if (strength > 30) color = '#FFEB3B'; // yellow
 
-        const flagHtml = getCountryFlagHtml(country.id, 'sm');
-        const htmlContent = `
+        const flagHtml = defeated ? getWhiteFlagHtml('lg') : getCountryFlagHtml(country.id, 'sm');
+        const htmlContent = defeated ? `
+            <div class="country-marker-container defeated">
+                ${flagHtml}
+                <div class="country-name-with-status">
+                    <span>${country.name[currentLanguage]}</span>
+                </div>
+            </div>
+        ` : `
             <div class="country-marker-container">
                 <div class="country-strength-wrapper">
                     <div class="country-strength-bar">
@@ -1049,6 +1171,18 @@ updateLabels();
 document.getElementById('language-selector').addEventListener('change', (e) => {
     currentLanguage = e.target.value;
     updateLabels();
+    if (warZonePanel && warZonePanel.classList.contains('visible') && warZoneCountry) {
+        const copy = warZoneCopy();
+        if (warZoneTitle) warZoneTitle.textContent = copy.title;
+        if (warZoneSubtitle) {
+            warZoneSubtitle.textContent = `${copy.israel} ${copy.vs} ${warZoneCountry.name[currentLanguage]}`;
+        }
+        if (warZoneRollAll) warZoneRollAll.textContent = copy.rollAll;
+        const isRTL = currentLanguage === 'he' || currentLanguage === 'ar';
+        warZonePanel.style.direction = isRTL ? 'rtl' : 'ltr';
+        updateWarZoneResultBanner();
+        renderWarZoneDice();
+    }
 });
 
 // Newspaper Overlay Logic
@@ -1095,17 +1229,24 @@ function renderCountryList() {
         li.className = 'country-list-item';
         
         let displayStatus = '';
-        if (isIsrael) {
+        const diplomacyStatus = gameState.diplomacy[country.id] || 'neutral';
+        const defeated = diplomacyStatus === 'conquered';
+        if (defeated) {
+            displayStatus = '';
+        } else if (isIsrael) {
             displayStatus = '⭐';
+        } else if (diplomacyStatus === 'peace') {
+            displayStatus = '🤝';
+        } else if (diplomacyStatus === 'war') {
+            displayStatus = '⚔️';
+        } else if (diplomacyStatus === 'hostile') {
+            displayStatus = '🔥';
         } else {
-            const diplomacyStatus = gameState.diplomacy[country.id] || 'neutral';
-            if (diplomacyStatus === 'peace') displayStatus = '🤝';
-            else if (diplomacyStatus === 'war') displayStatus = '⚔️';
-            else if (diplomacyStatus === 'hostile') displayStatus = '🔥';
-            else displayStatus = '❌';
+            displayStatus = '❌';
         }
 
-        li.innerHTML = `<span class="country-list-name">${getCountryFlagHtml(country.id, 'sm')}<span>${country.name[currentLanguage]}</span></span> <span style="font-size: 14px; filter: drop-shadow(1px 1px 2px rgba(0,0,0,0.8));">${displayStatus}</span>`;
+        const listFlag = defeated ? getWhiteFlagHtml('sm') : getCountryFlagHtml(country.id, 'sm');
+        li.innerHTML = `<span class="country-list-name">${listFlag}<span>${country.name[currentLanguage]}</span></span> <span style="font-size: 14px; filter: drop-shadow(1px 1px 2px rgba(0,0,0,0.8));">${displayStatus}</span>`;
         
         li.addEventListener('mouseenter', () => {
             openContextMenu(country, li);
@@ -1226,12 +1367,18 @@ function renderIsraelDiplomacyPanel() {
             const isAtPeace = diplomacyStatus === 'peace';
             const canDeclare = !isAtWar && !gameState.warDeclaredThisTurn && diplomacyStatus !== 'conquered';
             const canOfferPeace = !isAtPeace && !gameState.warDeclaredThisTurn && diplomacyStatus !== 'conquered';
+            const canWarZone = isAtWar && canAccessWarZone(country);
+
+            const warZoneLabel = currentLanguage === 'he'
+                ? 'אזור מלחמה'
+                : (currentLanguage === 'ar' ? 'منطقة حرب' : 'War Zone');
 
             const li = document.createElement('li');
             li.className = 'israel-diplomacy-row';
             li.innerHTML = `
                 <span class="israel-diplomacy-name">${getCountryFlagHtml(country.id, 'md')}<span>${meta.icon} ${country.name[currentLanguage]}</span></span>
                 <span class="israel-diplomacy-status ${meta.className}">${meta.text}</span>
+                ${isAtWar ? `<button type="button" class="israel-diplomacy-war-zone" data-country-id="${country.id}" ${canWarZone ? '' : 'disabled'}>${warZoneLabel}</button>` : '<span></span>'}
                 <select class="israel-diplomacy-action" data-country-id="${country.id}" ${(!canDeclare && !canOfferPeace) ? 'disabled' : ''}>
                     <option value="">${actionPlaceholder}</option>
                     <option value="declare-war" ${canDeclare ? '' : 'disabled'}>${declareLabel}</option>
@@ -1252,6 +1399,15 @@ function renderIsraelDiplomacyPanel() {
                 }
             });
 
+            const warZoneBtn = li.querySelector('.israel-diplomacy-war-zone');
+            if (warZoneBtn) {
+                warZoneBtn.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    if (!canAccessWarZone(country)) return;
+                    openWarZonePanel(country);
+                });
+            }
+
             israelDiplomacyList.appendChild(li);
         });
 }
@@ -1266,8 +1422,939 @@ function openIsraelDiplomacyPanel() {
     setTimeout(() => israelDiplomacyPanel.classList.add('visible'), 10);
 }
 
+const warZonePanel = document.getElementById('war-zone-panel');
+const warZoneTitle = document.getElementById('war-zone-title');
+const warZoneSubtitle = document.getElementById('war-zone-subtitle');
+const warZoneRollsEl = document.getElementById('war-zone-rolls');
+const warZoneResultEl = document.getElementById('war-zone-result');
+const warZoneStrikeToastEl = document.getElementById('war-zone-strike-toast');
+const warZoneDiceEl = document.getElementById('war-zone-dice');
+const warZoneClose = document.getElementById('war-zone-close');
+const warZoneRollAll = document.getElementById('war-zone-roll-all');
+let warZoneCountry = null;
+let warZoneDice = [];
+let warZoneAttackerOptionId = null;
+let warZoneDefenderOptionId = null;
+let warZoneForceRerollDone = { attacker: false, defender: false };
+let warZoneRoundResolved = false;
+let warZoneWinner = null; // 'attacker' | 'defender' | 'draw' | null
+let warZoneForces = {
+    attacker: { total: 0, remaining: 0 },
+    defender: { total: 0, remaining: 0 }
+};
+
+const WAR_ZONE_SOLDIERS_PER_BLOCK = 10000;
+const WAR_ZONE_TANKS_PER_BLOCK = 100;
+
+function parseStatNumber(stat) {
+    const raw = typeof stat === 'object' && stat !== null
+        ? (stat.en || stat.he || stat.ar || Object.values(stat)[0])
+        : stat;
+    if (raw == null || raw === '') return 0;
+    const s = String(raw).trim().toLowerCase().replace(/,/g, '');
+    if (s.endsWith('m')) return Math.round(parseFloat(s) * 1e6) || 0;
+    if (s.endsWith('k')) return Math.round(parseFloat(s) * 1e3) || 0;
+    return Math.round(parseFloat(s)) || 0;
+}
+
+function countryForceBlocks(country) {
+    if (!country?.stats) return 0;
+    const soldiers = parseStatNumber(country.stats.army_regular)
+        + parseStatNumber(country.stats.army_reserves);
+    const tanks = parseStatNumber(country.stats.tanks);
+    return Math.floor(soldiers / WAR_ZONE_SOLDIERS_PER_BLOCK)
+        + Math.floor(tanks / WAR_ZONE_TANKS_PER_BLOCK);
+}
+
+function initWarZoneForces(opponent) {
+    ensureTurnActionFields();
+    const israel = countries.find((c) => c.id === 'israel');
+    const attackerTotal = countryForceBlocks(israel);
+    const defenderTotal = countryForceBlocks(opponent);
+    const storedAtk = gameState.forceBlocks.israel;
+    const storedDef = gameState.forceBlocks[opponent.id];
+    const attackerRemaining = storedAtk == null
+        ? attackerTotal
+        : Math.max(0, Math.min(attackerTotal, Number(storedAtk) || 0));
+    const defenderRemaining = storedDef == null
+        ? defenderTotal
+        : Math.max(0, Math.min(defenderTotal, Number(storedDef) || 0));
+
+    gameState.forceBlocks.israel = attackerRemaining;
+    gameState.forceBlocks[opponent.id] = defenderRemaining;
+
+    warZoneForces = {
+        attacker: { total: attackerTotal, remaining: attackerRemaining },
+        defender: { total: defenderTotal, remaining: defenderRemaining }
+    };
+
+    if (attackerRemaining <= 0 && defenderRemaining <= 0) warZoneWinner = 'draw';
+    else if (defenderRemaining <= 0) warZoneWinner = 'attacker';
+    else if (attackerRemaining <= 0) warZoneWinner = 'defender';
+    else warZoneWinner = null;
+}
+
+function persistWarZoneForces() {
+    ensureTurnActionFields();
+    if (!warZoneForces) return;
+    gameState.forceBlocks.israel = warZoneForces.attacker.remaining;
+    if (warZoneCountry) {
+        gameState.forceBlocks[warZoneCountry.id] = warZoneForces.defender.remaining;
+    }
+}
+
+function consumeWarZoneRoll() {
+    ensureTurnActionFields();
+    const used = getWarZoneRollsUsed() + 1;
+    warZoneCombatRollsUsedThisTurn = used;
+    gameState.warZoneRollsThisTurn = used;
+    gameState.warDeclaredThisTurn = true;
+    gameState.warZoneCountryThisTurn = warZoneCountry?.id || gameState.warZoneCountryThisTurn;
+    persistWarZoneForces();
+    saveState();
+    renderCountryList();
+    if (israelDiplomacyPanel?.classList.contains('visible')) {
+        renderIsraelDiplomacyPanel();
+    }
+    updateWarZoneRollEnabled();
+}
+
+/** Spend one of this turn's 3 combat rolls up front, then run combat. */
+function beginWarZoneCombatRoll() {
+    if (!canRollWarZoneDice()) return false;
+    warZoneIsResolving = true;
+    consumeWarZoneRoll();
+    return true;
+}
+
+function endWarZoneCombatRoll() {
+    warZoneIsResolving = false;
+    updateWarZoneRollEnabled();
+}
+
+function warZoneBattleOver() {
+    return warZoneWinner != null;
+}
+
+function markCountryDefeated(countryId) {
+    if (!countryId) return;
+    if (!gameState.diplomacy) gameState.diplomacy = {};
+    gameState.diplomacy[countryId] = 'conquered';
+    ensureTurnActionFields();
+    gameState.forceBlocks[countryId] = 0;
+}
+
+function finishWarZoneBattle(winner) {
+    if (warZoneBattleOver()) return;
+    warZoneWinner = winner;
+    if (winner === 'attacker' || winner === 'draw') {
+        markCountryDefeated(warZoneCountry?.id);
+    }
+    if (winner === 'defender' || winner === 'draw') {
+        markCountryDefeated('israel');
+    }
+    saveState();
+    updateCountryBorderStyles();
+    updateLabels();
+    updateWarZoneResultBanner();
+    updateWarZoneRollEnabled();
+}
+
+function checkWarZoneBattleEnd() {
+    const atkLeft = warZoneForces.attacker?.remaining ?? 0;
+    const defLeft = warZoneForces.defender?.remaining ?? 0;
+    if (atkLeft > 0 && defLeft > 0) return false;
+    if (atkLeft <= 0 && defLeft <= 0) finishWarZoneBattle('draw');
+    else if (defLeft <= 0) finishWarZoneBattle('attacker');
+    else finishWarZoneBattle('defender');
+    return true;
+}
+
+function getWarZoneWinnerMessage() {
+    const copy = warZoneCopy();
+    const opponentName = warZoneCountry ? warZoneCountry.name[currentLanguage] : '';
+    if (warZoneWinner === 'attacker') {
+        return copy.israelWins.replace('{name}', opponentName);
+    }
+    if (warZoneWinner === 'defender') {
+        return copy.opponentWins.replace('{name}', opponentName);
+    }
+    if (warZoneWinner === 'draw') {
+        return copy.draw;
+    }
+    return '';
+}
+
+function updateWarZoneResultBanner() {
+    if (!warZoneResultEl) return;
+    if (!warZoneBattleOver()) {
+        warZoneResultEl.style.display = 'none';
+        warZoneResultEl.textContent = '';
+        warZoneResultEl.className = '';
+        return;
+    }
+    const copy = warZoneCopy();
+    warZoneResultEl.className = `war-zone-result ${warZoneWinner || ''}`;
+    warZoneResultEl.innerHTML = `
+        <div class="war-zone-result-over">${copy.battleOver}</div>
+        <div class="war-zone-result-winner">${getWarZoneWinnerMessage()}</div>
+    `;
+    warZoneResultEl.style.display = 'block';
+}
+
+function applyForceLosses(role, amount) {
+    const force = warZoneForces[role];
+    if (!force || amount <= 0) return 0;
+    const applied = Math.min(force.remaining, amount);
+    force.remaining -= applied;
+    return applied;
+}
+
+const WAR_ZONE_OFFENSE = [
+    {
+        id: 'precision_strike',
+        kind: 'offensive',
+        dice: [10, 6],
+        name: { en: 'Precision Strike', he: 'תקיפה מדויקת', ar: 'ضربة دقيقة' },
+        effect: {
+            en: 'High Ceiling (1d10 + 1d6)',
+            he: 'תקרה גבוהה (1d10 + 1d6)',
+            ar: 'سقف عالٍ (1d10 + 1d6)'
+        }
+    },
+    {
+        id: 'ground_blitz',
+        kind: 'offensive',
+        dice: [6, 6],
+        flags: { boostLowest: 2 },
+        name: { en: 'Ground Blitz', he: 'בליץ קרקעי', ar: 'اجتياح بري' },
+        effect: {
+            en: 'Boost weak (2d6, +2 to your lowest die)',
+            he: 'חיזוק החלש (2d6, +2 לקובייה הנמוכה שלך)',
+            ar: 'تعزيز الضعيف (2d6، +2 لأدنى نرد)'
+        }
+    },
+    {
+        id: 'decapitation',
+        kind: 'offensive',
+        dice: [6, 6],
+        flags: { forceRerollHighest: true },
+        name: { en: 'Decapitation', he: 'עריפת ראש', ar: 'قطع الرأس' },
+        effect: {
+            en: 'Force Reroll (Opponent rerolls highest die)',
+            he: 'הטלה מחדש (היריב מטיל מחדש את הקובייה הגבוהה)',
+            ar: 'إعادة رمي (الخصم يعيد رمي أعلى نرد)'
+        }
+    },
+    {
+        id: 'surgical_probe',
+        kind: 'offensive',
+        dice: [6, 6],
+        flags: { cancelFirstLoss: true },
+        name: { en: 'Surgical Probe', he: 'בדיקה כירורגית', ar: 'استطلاع جراحي' },
+        effect: {
+            en: 'Safety Net (Cancel your 1st loss match)',
+            he: 'רשת ביטחון (ביטול ההפסד הראשון)',
+            ar: 'شبكة أمان (إلغاء أول خسارة)'
+        }
+    },
+    {
+        id: 'heavy_barrage',
+        kind: 'offensive',
+        dice: [6, 6],
+        flags: { stripDefenderTies: true },
+        name: { en: 'Heavy Barrage', he: 'מטח כבד', ar: 'قصف كثيف' },
+        effect: {
+            en: 'Neutralizer (Strip Defender Wins Ties advantage)',
+            he: 'נטרול (ביטול יתרון המגן בתיקו)',
+            ar: 'تحييد (إلغاء ميزة المدافع عند التعادل)'
+        }
+    }
+];
+
+const WAR_ZONE_DEFENSE = [
+    {
+        id: 'iron_dome',
+        kind: 'defensive',
+        dice: [8, 8],
+        name: { en: 'Iron Dome Shield', he: 'מגן כיפת ברזל', ar: 'درع القبة الحديدية' },
+        effect: {
+            en: 'Tier Upgrade (Both dice become 2d8)',
+            he: 'שדרוג דרגה (שתי הקוביות הופכות ל-2d8)',
+            ar: 'ترقية المستوى (النردان يصبحان 2d8)'
+        }
+    },
+    {
+        id: 'fortified_line',
+        kind: 'defensive',
+        dice: [6, 6],
+        flags: { enemyHighestMinus: 2 },
+        name: { en: 'Fortified Line', he: 'קו מבוצר', ar: 'خط محصن' },
+        effect: {
+            en: 'Flat Armor (-2 to enemy\'s highest die)',
+            he: 'שריון קבוע (-2 לקובייה הגבוהה של האויב)',
+            ar: 'درع ثابت (−2 لأعلى نرد للعدو)'
+        }
+    },
+    {
+        id: 'tactical_retreat',
+        kind: 'defensive',
+        dice: [6, 6],
+        flags: { damageCap: 1 },
+        name: { en: 'Tactical Retreat', he: 'נסיגה טקטית', ar: 'انسحاب تكتيكي' },
+        effect: {
+            en: 'Damage Cap (Cap total loss to max 1 unit)',
+            he: 'תקרת נזק (מקסימום יחידה אחת אבודה)',
+            ar: 'سقف ضرر (الحد الأقصى خسارة وحدة واحدة)'
+        }
+    },
+    {
+        id: 'ambush_trap',
+        kind: 'defensive',
+        dice: [6, 6],
+        flags: { extraHitOnWin: 1 },
+        name: { en: 'Ambush Trap', he: 'מארב', ar: 'كمين' },
+        effect: {
+            en: 'Counter-Damage (Deals 1 extra hit if you win)',
+            he: 'נזק נגדי (פגיעה נוספת אם ניצחת)',
+            ar: 'ضرر مضاد (ضربة إضافية إذا فزت)'
+        }
+    },
+    {
+        id: 'reservist_callup',
+        kind: 'defensive',
+        dice: [6, 6],
+        flags: { boostLowest: 1 },
+        name: { en: 'Reservist Call-Up', he: 'גיוס מילואים', ar: 'استدعاء الاحتياط' },
+        effect: {
+            en: 'Tie-Breaker (+1 to your lowest die)',
+            he: 'שובר תיקו (+1 לקובייה הנמוכה שלך)',
+            ar: 'كاسر تعادل (+1 لأدنى نرد لديك)'
+        }
+    }
+];
+
+const WAR_ZONE_ALL_OPTIONS = [...WAR_ZONE_OFFENSE, ...WAR_ZONE_DEFENSE];
+
+function getWarZoneOption(optionId) {
+    return WAR_ZONE_ALL_OPTIONS.find((o) => o.id === optionId) || null;
+}
+
+function warZoneOptionText(option) {
+    const lang = currentLanguage === 'he' || currentLanguage === 'ar' ? currentLanguage : 'en';
+    const pick = (field) => {
+        if (!field) return '';
+        if (typeof field === 'string') return field;
+        return field[lang] || field.en || '';
+    };
+    return {
+        name: pick(option?.name),
+        effect: pick(option?.effect)
+    };
+}
+
+function getSideOption(role) {
+    return getWarZoneOption(role === 'attacker' ? warZoneAttackerOptionId : warZoneDefenderOptionId);
+}
+
+function opposingRole(role) {
+    return role === 'attacker' ? 'defender' : 'attacker';
+}
+
+function rollDieValue(sides) {
+    const max = Math.max(2, Number(sides) || 6);
+    return 1 + Math.floor(Math.random() * max);
+}
+
+function resetWarZoneDice() {
+    warZoneAttackerOptionId = null;
+    warZoneDefenderOptionId = null;
+    warZoneForceRerollDone = { attacker: false, defender: false };
+    warZoneRoundResolved = false;
+    warZoneWinner = null;
+    warZoneDice = [
+        { role: 'attacker', sides: 6, raw: null, value: 6 },
+        { role: 'attacker', sides: 6, raw: null, value: 6 },
+        { role: 'defender', sides: 6, raw: null, value: 6 },
+        { role: 'defender', sides: 6, raw: null, value: 6 }
+    ];
+}
+
+function setSideDice(role, sides) {
+    const pair = warZoneDice.filter((d) => d.role === role);
+    pair.forEach((die, i) => {
+        die.sides = sides[i] || 6;
+        die.raw = null;
+        die.value = die.sides;
+    });
+}
+
+function applyWarZoneLoadout() {
+    warZoneForceRerollDone = { attacker: false, defender: false };
+    setSideDice('attacker', getSideOption('attacker')?.dice || [6, 6]);
+    setSideDice('defender', getSideOption('defender')?.dice || [6, 6]);
+}
+
+function warZoneCopy() {
+    if (currentLanguage === 'he') {
+        return {
+            title: 'אזור מלחמה',
+            israel: 'ישראל',
+            rollAll: 'גלגל הכל',
+            vs: 'נגד',
+            offensive: 'התקפה',
+            defensive: 'הגנה',
+            choose: 'בחרו אפשרות התקפה או הגנה',
+            opponentPicked: 'היריב בחר',
+            yourPick: 'הבחירה שלך',
+            waitingOpponent: 'ממתינים לבחירת היריב',
+            forces: 'כוחות',
+            blockHint: 'בלוק = 10k חיילים או 100 טנקים',
+            battleOver: 'הקרב הסתיים',
+            israelWins: 'ישראל ניצחה!',
+            opponentWins: '{name} ניצח!',
+            draw: 'תיקו — שני הצדדים הושמדו',
+            rollsLeft: 'הטלות נותרות בתור',
+            rollsExhausted: 'נגמרו ההטלות לתור זה — סיימו תור כדי להמשיך',
+            oneAction: 'פעולה אחת לתור נגד מדינה',
+            missileHit: 'טיל פגע ב',
+            droneHit: 'כטב״ם פגע ב'
+        };
+    }
+    if (currentLanguage === 'ar') {
+        return {
+            title: 'منطقة حرب',
+            israel: 'إسرائيل',
+            rollAll: 'رمي الكل',
+            vs: 'ضد',
+            offensive: 'هجوم',
+            defensive: 'دفاع',
+            choose: 'اختر خيار هجوم أو دفاع',
+            opponentPicked: 'اختار الخصم',
+            yourPick: 'اختيارك',
+            waitingOpponent: 'بانتظار اختيار الخصم',
+            forces: 'القوات',
+            blockHint: 'كتلة = 10 آلاف جندي أو 100 دبابة',
+            battleOver: 'انتهت المعركة',
+            israelWins: 'إسرائيل فازت!',
+            opponentWins: '{name} فاز!',
+            draw: 'تعادل — تم القضاء على الجانبين',
+            rollsLeft: 'الرميات المتبقية هذا الدور',
+            rollsExhausted: 'لا رميات متبقية هذا الدور — أنهِ الدور للمتابعة',
+            oneAction: 'إجراء واحد لكل دور ضد دولة',
+            missileHit: 'صاروخ أصاب',
+            droneHit: 'مسيرة أصابت'
+        };
+    }
+    return {
+        title: 'War Zone',
+        israel: 'Israel',
+        rollAll: 'Roll all',
+        vs: 'vs',
+        offensive: 'Offensive',
+        defensive: 'Defensive',
+        choose: 'Choose an offensive or defensive option',
+        opponentPicked: 'Opponent chose',
+        yourPick: 'Your pick',
+        waitingOpponent: 'Waiting for opponent',
+        forces: 'Forces',
+        blockHint: '1 block = 10k soldiers or 100 tanks',
+        battleOver: 'Battle over',
+        israelWins: 'Israel wins!',
+        opponentWins: '{name} wins!',
+        draw: 'Draw — both sides eliminated',
+        rollsLeft: 'Rolls left this turn',
+        rollsExhausted: 'No rolls left this turn — end turn to continue',
+        oneAction: 'One action per turn against a country',
+        missileHit: 'Missile hit',
+        droneHit: 'Drone hit'
+    };
+}
+
+function diePipHtml(value) {
+    const n = Math.max(1, Math.min(10, Number(value) || 6));
+    const pipMap = {
+        1: [5],
+        2: [1, 9],
+        3: [1, 5, 9],
+        4: [1, 3, 7, 9],
+        5: [1, 3, 5, 7, 9],
+        6: [1, 3, 4, 6, 7, 9],
+        7: [1, 3, 4, 5, 6, 7, 9],
+        8: [1, 2, 3, 4, 6, 7, 8, 9],
+        9: [1, 2, 3, 4, 5, 6, 7, 8, 9],
+        10: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    };
+    const cellCount = n >= 10 ? 12 : 9;
+    const active = new Set(pipMap[n] || pipMap[6]);
+    const pips = [];
+    for (let i = 1; i <= cellCount; i++) {
+        pips.push(`<span class="die-pip${active.has(i) ? ' on' : ''}"></span>`);
+    }
+    return pips.join('');
+}
+
+function warZoneChoicesReady() {
+    return Boolean(warZoneAttackerOptionId && warZoneDefenderOptionId);
+}
+
+function pickRandomOpponentOption(playerOptionId) {
+    const pool = WAR_ZONE_ALL_OPTIONS.filter((o) => o.id !== playerOptionId);
+    const list = pool.length ? pool : WAR_ZONE_ALL_OPTIONS;
+    return list[Math.floor(Math.random() * list.length)].id;
+}
+
+function updateWarZoneRollEnabled() {
+    const canRoll = canRollWarZoneDice();
+    if (warZoneDiceEl) {
+        warZoneDiceEl.classList.toggle('locked', !canRoll && !hasPartialWarZoneRoll());
+        warZoneDiceEl.classList.toggle('battle-over', warZoneBattleOver());
+        warZoneDiceEl.classList.toggle('rolls-exhausted', !warZoneBattleOver() && warZoneRollsRemaining() <= 0);
+    }
+    if (warZoneRollAll) {
+        warZoneRollAll.disabled = !canRoll;
+        warZoneRollAll.setAttribute('aria-disabled', canRoll ? 'false' : 'true');
+    }
+    updateWarZoneRollsLabel();
+}
+
+function hasPartialWarZoneRoll() {
+    if (warZoneRoundResolved || warZoneBattleOver()) return false;
+    const rolled = warZoneDice.filter((d) => d.raw != null).length;
+    return rolled > 0 && rolled < warZoneDice.length;
+}
+
+function updateWarZoneRollsLabel() {
+    if (!warZoneRollsEl) return;
+    const copy = warZoneCopy();
+    const left = warZoneRollsRemaining();
+    if (warZoneBattleOver()) {
+        warZoneRollsEl.textContent = '';
+        warZoneRollsEl.style.display = 'none';
+        return;
+    }
+    warZoneRollsEl.style.display = 'block';
+    if (left <= 0) {
+        warZoneRollsEl.textContent = copy.rollsExhausted;
+        warZoneRollsEl.className = 'war-zone-rolls exhausted';
+    } else {
+        warZoneRollsEl.textContent = `${copy.rollsLeft}: ${left}/${WAR_ZONE_ROLLS_PER_TURN}`;
+        warZoneRollsEl.className = 'war-zone-rolls';
+    }
+}
+
+function optionButtonsHtml(title, list, kind) {
+    return `
+        <div class="war-zone-option-group-title">${title}</div>
+        ${list.map((option) => {
+            const text = warZoneOptionText(option);
+            return `
+            <button type="button" class="war-zone-option ${kind}${option.id === warZoneAttackerOptionId ? ' selected' : ''}" data-option-id="${option.id}">
+                <span class="war-zone-option-name">${text.name}</span>
+                <span class="war-zone-option-effect">${text.effect}</span>
+            </button>
+        `;
+        }).join('')}
+    `;
+}
+
+function warZoneForcesHtml(role, showHint) {
+    const force = warZoneForces[role];
+    const copy = warZoneCopy();
+    if (!force) return '';
+    const blocks = [];
+    for (let i = 0; i < force.total; i++) {
+        blocks.push(`<span class="war-zone-force-block${i < force.remaining ? '' : ' lost'}"></span>`);
+    }
+    return `
+        <div class="war-zone-forces">
+            <div class="war-zone-forces-label">${copy.forces}: ${force.remaining}/${force.total}</div>
+            <div class="war-zone-force-blocks">${blocks.join('')}</div>
+            ${showHint ? `<div class="war-zone-forces-hint">${copy.blockHint}</div>` : ''}
+        </div>
+    `;
+}
+
+function warZoneAllDiceRolled() {
+    return warZoneDice.length > 0 && warZoneDice.every((d) => d.raw != null);
+}
+
+const ISRAEL_STRIKE_TARGETS = [
+    { id: 'tel_aviv', coords: [32.0853, 34.7818], name: { en: 'Tel Aviv', he: 'תל אביב', ar: 'تل أبيب' } },
+    { id: 'jerusalem', coords: [31.7683, 35.2137], name: { en: 'Jerusalem', he: 'ירושלים', ar: 'القدس' } },
+    { id: 'haifa', coords: [32.7940, 34.9896], name: { en: 'Haifa', he: 'חיפה', ar: 'حيفا' } },
+    { id: 'dimona', coords: [31.0684, 35.0334], name: { en: 'Dimona reactor', he: 'דימונה', ar: 'مفاعل ديمونة' } },
+    { id: 'ashdod', coords: [31.8044, 34.6553], name: { en: 'Ashdod Port', he: 'נמל אשדוד', ar: 'ميناء أسدود' } },
+    { id: 'ben_gurion', coords: [32.0006, 34.8706], name: { en: 'Ben Gurion Airport', he: 'נתב״ג', ar: 'مطار بن غوريون' } },
+    { id: 'beersheba', coords: [31.2530, 34.7915], name: { en: 'Beersheba', he: 'באר שבע', ar: 'بئر السبع' } },
+    { id: 'eilat', coords: [29.5577, 34.9519], name: { en: 'Eilat', he: 'אילת', ar: 'إيلات' } },
+    { id: 'haifa_refinery', coords: [32.8160, 35.0450], name: { en: 'Haifa refineries', he: 'בתי הזיקוק בחיפה', ar: 'مصافي حيفا' } },
+    { id: 'idf_hq', coords: [32.0730, 34.7900], name: { en: 'IDF headquarters', he: 'מטה צה״ל', ar: 'قيادة الجيش' } },
+    { id: 'power_plant', coords: [31.9100, 34.6900], name: { en: 'Coastal power plant', he: 'תחנת כוח', ar: 'محطة كهرباء' } },
+    { id: 'ashkelon', coords: [31.6688, 34.5743], name: { en: 'Ashkelon', he: 'אשקלון', ar: 'عسقلان' } }
+];
+
+function pickRandomIsraelStrikeTargets(count) {
+    const pool = [...ISRAEL_STRIKE_TARGETS];
+    const picked = [];
+    const n = Math.min(count, pool.length);
+    for (let i = 0; i < n; i++) {
+        const idx = Math.floor(Math.random() * pool.length);
+        picked.push(pool.splice(idx, 1)[0]);
+    }
+    return picked;
+}
+
+function showWarZoneStrikeToast(message) {
+    if (!warZoneStrikeToastEl) return;
+    warZoneStrikeToastEl.textContent = message;
+    warZoneStrikeToastEl.style.display = 'block';
+    warZoneStrikeToastEl.classList.remove('flash');
+    void warZoneStrikeToastEl.offsetWidth;
+    warZoneStrikeToastEl.classList.add('flash');
+    clearTimeout(showWarZoneStrikeToast._hideTimer);
+    showWarZoneStrikeToast._hideTimer = setTimeout(() => {
+        if (warZoneStrikeToastEl) warZoneStrikeToastEl.style.display = 'none';
+    }, 2800);
+}
+
+function animateStrikeOnIsrael(fromCoords, target, weapon) {
+    if (!map || !fromCoords || !target?.coords) return;
+
+    const startPoint = map.latLngToLayerPoint(L.latLng(fromCoords[0], fromCoords[1]));
+    const jitter = () => (Math.random() * 18) - 9;
+    const endPoint = map.latLngToLayerPoint(L.latLng(target.coords[0], target.coords[1]));
+    const dx = endPoint.x - startPoint.x;
+    const dy = endPoint.y - startPoint.y;
+    const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+    const isMissile = weapon === 'missile';
+    const speed = isMissile ? 1400 + Math.random() * 400 : 1800 + Math.random() * 500;
+    const emojiOffset = 45;
+    const copy = warZoneCopy();
+    const siteName = target.name[currentLanguage] || target.name.en;
+    const hitPrefix = isMissile ? copy.missileHit : copy.droneHit;
+
+    const el = L.DomUtil.create('div', `attack-emoji israel-strike ${isMissile ? 'missile' : 'drone'}`);
+    el.textContent = isMissile ? '🚀' : '🛸';
+    el.style.left = `${startPoint.x}px`;
+    el.style.top = `${startPoint.y}px`;
+    el.style.transform = `rotate(${angle + emojiOffset}deg) scale(0.4)`;
+    el.style.transition = `left ${speed / 1000}s linear, top ${speed / 1000}s linear, transform 0.25s ease-out`;
+    map.getPanes().overlayPane.appendChild(el);
+    el.getBoundingClientRect();
+
+    el.style.transform = `rotate(${angle + emojiOffset}deg) scale(1.15)`;
+    el.style.left = `${endPoint.x + jitter()}px`;
+    el.style.top = `${endPoint.y + jitter()}px`;
+
+    setTimeout(() => {
+        el.textContent = '💥';
+        el.style.transform = 'rotate(0deg) scale(2.2)';
+        el.classList.add('impact');
+
+        const label = L.DomUtil.create('div', 'israel-strike-map-label');
+        label.textContent = `${hitPrefix} ${siteName}`;
+        label.style.left = `${endPoint.x}px`;
+        label.style.top = `${endPoint.y - 28}px`;
+        map.getPanes().overlayPane.appendChild(label);
+
+        showWarZoneStrikeToast(`${isMissile ? '🚀' : '🛸'} ${hitPrefix} ${siteName}`);
+
+        setTimeout(() => {
+            el.remove();
+            label.remove();
+        }, 1200);
+    }, speed);
+}
+
+function playIsraelLossStrikes(lossCount) {
+    if (lossCount <= 0 || !warZoneCountry) return;
+    const fromCoords = warZoneCountry.coords;
+    const strikes = Math.min(Math.max(1, lossCount), 2);
+    const targets = pickRandomIsraelStrikeTargets(strikes);
+
+    targets.forEach((target, index) => {
+        const weapon = Math.random() < 0.55 ? 'missile' : 'drone';
+        setTimeout(() => animateStrikeOnIsrael(fromCoords, target, weapon), index * 350);
+    });
+}
+
+function resolveWarZoneCombat() {
+    if (!warZoneAllDiceRolled() || warZoneBattleOver()) return;
+
+    const atkVals = sideDice('attacker').map((d) => d.value).sort((a, b) => b - a);
+    const defVals = sideDice('defender').map((d) => d.value).sort((a, b) => b - a);
+    const pairs = Math.min(atkVals.length, defVals.length);
+    const atkOpt = getSideOption('attacker');
+    const defOpt = getSideOption('defender');
+    const stripTies = Boolean(atkOpt?.flags?.stripDefenderTies);
+
+    let attackerLosses = 0;
+    let defenderLosses = 0;
+
+    for (let i = 0; i < pairs; i++) {
+        const a = atkVals[i];
+        const d = defVals[i];
+        if (a > d || (stripTies && a === d)) {
+            defenderLosses += 1;
+        } else {
+            attackerLosses += 1;
+        }
+    }
+
+    if (atkOpt?.flags?.cancelFirstLoss && attackerLosses > 0) attackerLosses -= 1;
+    if (defOpt?.flags?.cancelFirstLoss && defenderLosses > 0) defenderLosses -= 1;
+
+    const atkLossBeforeExtra = attackerLosses;
+    const defLossBeforeExtra = defenderLosses;
+    if (defOpt?.flags?.extraHitOnWin && atkLossBeforeExtra > defLossBeforeExtra) {
+        attackerLosses += Number(defOpt.flags.extraHitOnWin) || 1;
+    }
+    if (atkOpt?.flags?.extraHitOnWin && defLossBeforeExtra > atkLossBeforeExtra) {
+        defenderLosses += Number(atkOpt.flags.extraHitOnWin) || 1;
+    }
+
+    if (atkOpt?.flags?.damageCap != null) {
+        attackerLosses = Math.min(attackerLosses, atkOpt.flags.damageCap);
+    }
+    if (defOpt?.flags?.damageCap != null) {
+        defenderLosses = Math.min(defenderLosses, defOpt.flags.damageCap);
+    }
+
+    const israelLossesApplied = applyForceLosses('attacker', attackerLosses);
+    applyForceLosses('defender', defenderLosses);
+    persistWarZoneForces();
+    if (israelLossesApplied > 0) {
+        playIsraelLossStrikes(israelLossesApplied);
+    }
+    checkWarZoneBattleEnd();
+}
+
+function renderWarZoneDice() {
+    if (!warZoneDiceEl) return;
+    const copy = warZoneCopy();
+    const attackerDice = warZoneDice.filter((d) => d.role === 'attacker');
+    const defenderDice = warZoneDice.filter((d) => d.role === 'defender');
+    const israelName = copy.israel;
+    const defenderName = warZoneCountry ? warZoneCountry.name[currentLanguage] : '';
+    const battleOver = warZoneBattleOver();
+    const rollsLeft = warZoneRollsRemaining();
+    const canPick = !battleOver && rollsLeft > 0 && !warZoneIsResolving;
+    const opponent = getSideOption('defender');
+    const opponentText = opponent ? warZoneOptionText(opponent) : null;
+
+    const renderDie = (die, index) => {
+        const shown = die.value || 6;
+        const dense = shown >= 10;
+        const faceClass = `war-zone-die-face ${die.role}${dense ? ' pips-10' : ''}`;
+        const dieEnabled = canPick
+            && !warZoneRoundResolved
+            && die.raw == null;
+        return `<button type="button" class="${faceClass}" data-die-index="${index}" ${dieEnabled ? '' : 'disabled'} aria-label="Roll d${die.sides}">${diePipHtml(shown)}</button>`;
+    };
+
+    warZoneDiceEl.innerHTML = `
+        <div class="war-zone-side attacker">
+            <div class="war-zone-side-title">${getCountryFlagHtml('israel', 'sm')}<span>${israelName}</span></div>
+            ${warZoneForcesHtml('attacker', true)}
+            <div class="war-zone-dice-pair">
+                ${attackerDice.map((die) => renderDie(die, warZoneDice.indexOf(die))).join('')}
+            </div>
+            <p class="war-zone-choose-hint">${copy.choose}</p>
+            <div class="war-zone-options-grid">
+                <div class="war-zone-options-col offensive">
+                    ${optionButtonsHtml(copy.offensive, WAR_ZONE_OFFENSE, 'offensive')}
+                </div>
+                <div class="war-zone-options-col defensive">
+                    ${optionButtonsHtml(copy.defensive, WAR_ZONE_DEFENSE, 'defensive')}
+                </div>
+            </div>
+        </div>
+        <div class="war-zone-side defender">
+            <div class="war-zone-side-title">${warZoneCountry ? getCountryFlagHtml(warZoneCountry.id, 'sm') : ''}<span>${defenderName}</span></div>
+            ${warZoneForcesHtml('defender', false)}
+            <div class="war-zone-dice-pair">
+                ${defenderDice.map((die) => renderDie(die, warZoneDice.indexOf(die))).join('')}
+            </div>
+            ${opponentText ? `
+                <div class="war-zone-pick opponent">
+                    <div class="war-zone-pick-label">${copy.opponentPicked}</div>
+                    <div class="war-zone-pick-name">${opponentText.name}</div>
+                    <div class="war-zone-pick-effect">${opponentText.effect}</div>
+                </div>
+            ` : ''}
+        </div>
+    `;
+
+    warZoneDiceEl.querySelectorAll('.war-zone-die-face').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            rollWarZoneDie(Number(btn.dataset.dieIndex));
+        });
+    });
+    warZoneDiceEl.querySelectorAll('.war-zone-option').forEach((btn) => {
+        if (!canPick) {
+            btn.disabled = true;
+            return;
+        }
+        btn.addEventListener('click', () => {
+            if (warZoneBattleOver() || warZoneRollsRemaining() <= 0 || warZoneIsResolving) return;
+            const optionId = btn.dataset.optionId;
+            warZoneAttackerOptionId = optionId;
+            warZoneDefenderOptionId = pickRandomOpponentOption(optionId);
+            applyWarZoneLoadout();
+            warZoneRoundResolved = false;
+            renderWarZoneDice();
+        });
+    });
+    updateWarZoneResultBanner();
+    updateWarZoneRollEnabled();
+}
+
+function sideDice(role) {
+    return warZoneDice.filter((d) => d.role === role);
+}
+
+function applyWarZoneRollModifiers() {
+    const computeFromRaw = () => {
+        ['attacker', 'defender'].forEach((role) => {
+            const mine = sideDice(role);
+            if (mine.some((d) => d.raw == null)) {
+                mine.forEach((d) => {
+                    if (d.raw == null) d.value = d.sides;
+                });
+                return;
+            }
+            mine.forEach((d) => {
+                d.value = d.raw;
+            });
+            const own = getSideOption(role);
+            if (own?.flags?.boostLowest) {
+                const lowest = mine.reduce((a, b) => (a.value <= b.value ? a : b));
+                lowest.value += own.flags.boostLowest;
+            }
+        });
+        ['attacker', 'defender'].forEach((role) => {
+            const enemy = sideDice(opposingRole(role));
+            if (enemy.some((d) => d.raw == null)) return;
+            const own = getSideOption(role);
+            if (own?.flags?.enemyHighestMinus) {
+                const highest = enemy.reduce((a, b) => (a.value >= b.value ? a : b));
+                highest.value = Math.max(1, highest.value - own.flags.enemyHighestMinus);
+            }
+        });
+    };
+
+    computeFromRaw();
+    ['attacker', 'defender'].forEach((role) => {
+        const enemy = sideDice(opposingRole(role));
+        if (enemy.some((d) => d.raw == null)) return;
+        const own = getSideOption(role);
+        if (own?.flags?.forceRerollHighest && !warZoneForceRerollDone[role]) {
+            const highest = enemy.reduce((a, b) => (a.raw >= b.raw ? a : b));
+            highest.raw = rollDieValue(highest.sides);
+            warZoneForceRerollDone[role] = true;
+            computeFromRaw();
+        }
+    });
+}
+
+function rollWarZoneDie(index) {
+    if (warZoneBattleOver() || warZoneIsResolving) return;
+    if (warZoneRoundResolved) return;
+    if (!warZoneChoicesReady()) return;
+    // Completing the set spends a roll; starting faces requires rolls remaining.
+    if (!warZoneAllDiceRolled() && warZoneRollsRemaining() <= 0) return;
+
+    const die = warZoneDice[index];
+    if (!die || die.raw != null) return;
+
+    die.raw = rollDieValue(die.sides);
+    applyWarZoneRollModifiers();
+
+    if (warZoneAllDiceRolled()) {
+        if (!beginWarZoneCombatRoll()) {
+            // Should not happen; undo this die if no rolls left.
+            die.raw = null;
+            applyWarZoneRollModifiers();
+            renderWarZoneDice();
+            return;
+        }
+        try {
+            resolveWarZoneCombat();
+            warZoneRoundResolved = true;
+        } finally {
+            endWarZoneCombatRoll();
+        }
+    }
+
+    renderWarZoneDice();
+    const face = warZoneDiceEl?.querySelector(`.war-zone-die-face[data-die-index="${index}"]`);
+    if (face) {
+        face.classList.remove('rolling');
+        void face.offsetWidth;
+        face.classList.add('rolling');
+    }
+}
+
+function rollAllWarZoneDice() {
+    if (!beginWarZoneCombatRoll()) return;
+    try {
+        warZoneForceRerollDone = { attacker: false, defender: false };
+        warZoneRoundResolved = false;
+        warZoneDice.forEach((die) => {
+            die.raw = rollDieValue(die.sides);
+        });
+        applyWarZoneRollModifiers();
+        resolveWarZoneCombat();
+        warZoneRoundResolved = true;
+        renderWarZoneDice();
+        warZoneDiceEl?.querySelectorAll('.war-zone-die-face').forEach((face) => {
+            face.classList.remove('rolling');
+            void face.offsetWidth;
+            face.classList.add('rolling');
+        });
+    } finally {
+        endWarZoneCombatRoll();
+    }
+}
+
+function openWarZonePanel(country) {
+    if (!warZonePanel || !country) return;
+    if (!canAccessWarZone(country)) return;
+    syncWarZoneRollCounterFromState();
+    warZoneCountry = country;
+    resetWarZoneDice();
+    initWarZoneForces(country);
+    const copy = warZoneCopy();
+    if (warZoneTitle) warZoneTitle.textContent = copy.title;
+    if (warZoneSubtitle) {
+        warZoneSubtitle.textContent = `${copy.israel} ${copy.vs} ${country.name[currentLanguage]}`;
+    }
+    const isRTL = currentLanguage === 'he' || currentLanguage === 'ar';
+    warZonePanel.style.direction = isRTL ? 'rtl' : 'ltr';
+    if (warZoneRollAll) warZoneRollAll.textContent = copy.rollAll;
+    updateWarZoneResultBanner();
+    updateWarZoneRollsLabel();
+    renderWarZoneDice();
+    warZonePanel.style.display = 'flex';
+    warZonePanel.setAttribute('aria-hidden', 'false');
+    setTimeout(() => warZonePanel.classList.add('visible'), 10);
+}
+
+function closeWarZonePanel() {
+    if (!warZonePanel) return;
+    warZonePanel.classList.remove('visible');
+    warZonePanel.setAttribute('aria-hidden', 'true');
+    setTimeout(() => {
+        if (!warZonePanel.classList.contains('visible')) {
+            warZonePanel.style.display = 'none';
+        }
+    }, 200);
+}
+
 function closeIsraelDiplomacyPanel() {
     if (!israelDiplomacyPanel) return;
+    closeWarZonePanel();
     israelDiplomacyPanel.classList.remove('visible');
     israelDiplomacyPanel.setAttribute('aria-hidden', 'true');
     setTimeout(() => {
@@ -1282,6 +2369,69 @@ if (israelDiplomacyClose) {
         event.stopPropagation();
         closeIsraelDiplomacyPanel();
     });
+}
+
+if (warZoneClose) {
+    warZoneClose.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeWarZonePanel();
+    });
+}
+
+if (warZoneRollAll) {
+    warZoneRollAll.addEventListener('click', (event) => {
+        event.stopPropagation();
+        rollAllWarZoneDice();
+    });
+}
+
+(function makeWarZonePanelDraggable() {
+    if (!warZonePanel || !warZoneTitle) return;
+
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+
+    warZoneTitle.addEventListener('mousedown', (event) => {
+        if (event.button !== 0) return;
+        if (isMobileViewport()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const rect = warZonePanel.getBoundingClientRect();
+        warZonePanel.style.left = `${rect.left}px`;
+        warZonePanel.style.top = `${rect.top}px`;
+        warZonePanel.style.right = 'auto';
+        warZonePanel.style.bottom = 'auto';
+        warZonePanel.style.transform = 'none';
+        warZonePanel.classList.add('diplomacy-dragged');
+        dragging = true;
+        startX = event.clientX;
+        startY = event.clientY;
+        document.addEventListener('mousemove', onWarZoneDrag);
+        document.addEventListener('mouseup', stopWarZoneDrag);
+    });
+
+    function onWarZoneDrag(event) {
+        if (!dragging) return;
+        event.preventDefault();
+        const dx = event.clientX - startX;
+        const dy = event.clientY - startY;
+        startX = event.clientX;
+        startY = event.clientY;
+        warZonePanel.style.left = `${warZonePanel.offsetLeft + dx}px`;
+        warZonePanel.style.top = `${warZonePanel.offsetTop + dy}px`;
+    }
+
+    function stopWarZoneDrag() {
+        dragging = false;
+        document.removeEventListener('mousemove', onWarZoneDrag);
+        document.removeEventListener('mouseup', stopWarZoneDrag);
+    }
+})();
+
+if (warZonePanel) {
+    L.DomEvent.disableClickPropagation(warZonePanel);
+    L.DomEvent.disableScrollPropagation(warZonePanel);
 }
 
 (function makeDiplomacyPanelDraggable() {
@@ -1602,6 +2752,10 @@ function declareWar(country) {
     if (gameState.warDeclaredThisTurn || gameState.diplomacy[country.id] === 'war') return;
 
     gameState.warDeclaredThisTurn = true;
+    gameState.warZoneCountryThisTurn = null;
+    gameState.warZoneRollsThisTurn = 0;
+    warZoneCombatRollsUsedThisTurn = 0;
+    warZoneIsResolving = false;
     console.log(`Declaring war on ${country.id}`);
 
     // Slowly pan and zoom into the target country
@@ -1625,6 +2779,10 @@ function offerPeace(country) {
     if (gameState.warDeclaredThisTurn || gameState.diplomacy[country.id] === 'peace') return;
 
     gameState.warDeclaredThisTurn = true;
+    gameState.warZoneCountryThisTurn = null;
+    gameState.warZoneRollsThisTurn = 0;
+    warZoneCombatRollsUsedThisTurn = 0;
+    warZoneIsResolving = false;
     gameState.diplomacy[country.id] = 'peace';
     console.log(`Offering peace to ${country.id}`);
     saveState();
@@ -1729,6 +2887,9 @@ async function restartGame() {
             if (resp.ok) {
                 const data = await resp.json();
                 gameState = data.state;
+                ensureTurnActionFields();
+                warZoneCombatRollsUsedThisTurn = Number(gameState.warZoneRollsThisTurn) || 0;
+                warZoneIsResolving = false;
                 console.log('Game state reset successfully.');
                 
                 // Show newspaper again
@@ -1777,7 +2938,12 @@ async function init() {
             const serverState = await resp.json();
             gameState.turn = serverState.turn;
             gameState.warDeclaredThisTurn = serverState.warDeclaredThisTurn;
+            gameState.warZoneRollsThisTurn = serverState.warZoneRollsThisTurn || 0;
+            gameState.warZoneCountryThisTurn = serverState.warZoneCountryThisTurn || null;
+            gameState.forceBlocks = serverState.forceBlocks || {};
             gameState.diplomacy = serverState.diplomacy;
+            ensureTurnActionFields();
+            warZoneCombatRollsUsedThisTurn = Number(gameState.warZoneRollsThisTurn) || 0;
             console.log('Game state loaded from server:', gameState);
         }
     } catch (e) {
