@@ -1,0 +1,152 @@
+:root {
+    --bg: #f0a36a;
+    --panel: #fff4e4;
+    --ink: #1c1914;
+    --muted: #5c564c;
+    --accent: #d85a2a;
+    --hud: rgba(24, 32, 42, 0.84);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: #f3efe6;
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+}
+
+#game-shell {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+
+#minimap {
+    position: absolute;
+    left: 16px;
+    bottom: 56px;
+    width: 148px;
+    height: 148px;
+    border-radius: 50%;
+    pointer-events: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+#hud, #help-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--hud);
+}
+
+#help-bar {
+    color: #c9c2b4;
+    font-size: 13px;
+}
+
+.hud-left, .hud-right, .hud-center {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+#mode-label, #speed-label {
+    color: #f0c36a;
+    font-size: 14px;
+}
+
+#prompt-label {
+    min-height: 1.2em;
+    color: #ffe7b0;
+    font-weight: 600;
+}
+
+#lang-btn, #start-btn {
+    border: 0;
+    border-radius: 6px;
+    padding: 8px 12px;
+    background: var(--accent);
+    color: white;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+#game {
+    display: block;
+    width: 100%;
+    height: calc(100vh - 88px);
+    background: #87a0b8;
+    outline: none;
+    cursor: crosshair;
+}
+
+#game.looking { cursor: none; }
+
+#start-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(18, 16, 22, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+}
+
+#start-overlay.hidden { display: none; }
+
+.panel {
+    width: min(520px, 100%);
+    background: var(--panel);
+    color: var(--ink);
+    border-radius: 14px;
+    padding: 28px;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+}
+
+.panel h1 { margin: 0 0 8px; }
+.panel p, .panel li { color: var(--muted); line-height: 1.45; }
+.panel ul { padding-left: 18px; }
+
+kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border: 1px solid #c8bfb0;
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 12px;
+}
+
+#talk-box {
+    position: fixed;
+    left: 50%;
+    bottom: 72px;
+    transform: translateX(-50%);
+    width: min(420px, calc(100% - 32px));
+    background: rgba(244, 239, 228, 0.96);
+    color: var(--ink);
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+
+.talk-name { font-weight: 700; margin-bottom: 4px; }
+.talk-line { color: var(--muted); }
+
+html[dir="rtl"] #hud,
+html[dir="rtl"] #help-bar,
+html[dir="rtl"] .panel,
+html[dir="rtl"] #talk-box {
+    direction: rtl;
+    text-align: right;
+}
+
+html[dir="rtl"] #minimap {
+    left: auto;
+    right: 16px;
+}
