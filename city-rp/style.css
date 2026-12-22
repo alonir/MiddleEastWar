@@ -1,10 +1,10 @@
 :root {
-    --bg: #1b2420;
-    --panel: #f4efe4;
+    --bg: #79c4ee;
+    --panel: #fff6e8;
     --ink: #1c1914;
     --muted: #5c564c;
-    --accent: #c45c26;
-    --hud: rgba(18, 24, 22, 0.88);
+    --accent: #e07a2f;
+    --hud: rgba(28, 46, 62, 0.82);
 }
 
 * {
@@ -23,6 +23,18 @@ html, body {
     min-height: 100%;
     display: flex;
     flex-direction: column;
+    position: relative;
+}
+
+#minimap {
+    position: absolute;
+    left: 16px;
+    bottom: 56px;
+    width: 148px;
+    height: 148px;
+    border-radius: 50%;
+    pointer-events: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 #hud, #help-bar {
@@ -161,4 +173,9 @@ html[dir="rtl"] .panel,
 html[dir="rtl"] #talk-box {
     direction: rtl;
     text-align: right;
+}
+
+html[dir="rtl"] #minimap {
+    left: auto;
+    right: 16px;
 }

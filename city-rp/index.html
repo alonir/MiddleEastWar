@@ -22,16 +22,17 @@
         </header>
         <canvas id="game" tabindex="0"></canvas>
         <footer id="help-bar">
-            <span id="help-label">WASD / arrows: walk · mouse drag: look · E / Enter: enter or exit car · T: talk · Shift: jog</span>
+            <span id="help-label">WASD / arrows: move with the camera · mouse drag: look · E / Enter: enter or exit car · T: talk · Shift: jog</span>
         </footer>
+        <canvas id="minimap" width="168" height="168" aria-label="City minimap"></canvas>
     </div>
 
     <div id="start-overlay">
         <div class="panel">
             <h1 id="start-title">Harbor District</h1>
-            <p id="start-blurb">A fictional 3D downtown you can walk, talk, and drive through. Stay on sidewalks and streets. Buildings are solid.</p>
+            <p id="start-blurb">A fictional open coastal city in third person. Walk behind the camera, talk to pedestrians, and drive from the beachfront to downtown towers.</p>
             <ul id="start-controls">
-                <li><kbd>WASD</kbd> / <kbd>Arrows</kbd> — walk or drive</li>
+                <li><kbd>WASD</kbd> / <kbd>Arrows</kbd> — move with the camera, or drive</li>
                 <li>Mouse drag — look around</li>
                 <li><kbd>E</kbd> / <kbd>Enter</kbd> — enter or exit a nearby car</li>
                 <li><kbd>T</kbd> — talk to a nearby pedestrian</li>

@@ -1,6 +1,6 @@
 # Harbor District
 
-A self-contained 3D city roleplay game. Walk the streets in third person, talk to pedestrians, and drive cars. Three.js is vendored in `vendor/`, so the game runs from a local static file host with no extra install.
+A self-contained 3D city roleplay game. Walk the open coastal streets in third person with the camera behind the character, talk to pedestrians, and drive cars. Three.js is vendored in `vendor/`, so the game runs from a local static file host with no extra install.
 
 ## Open locally
 
@@ -14,7 +14,7 @@ Then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
 
 ## Controls
 
-- **WASD** or **arrow keys**: walk, or drive after entering a car
+- **WASD** or **arrow keys**: move relative to the camera, or drive after entering a car
 - **Mouse drag**: look around
 - **Shift**: jog
 - **E** or **Enter**: enter a nearby car, or exit the current car
@@ -23,6 +23,6 @@ Then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
 
 ## What is in the city
 
-Fictional downtown grid with named streets, sidewalks, crosswalks, 3D buildings, a park, a plaza, and a parking lot. Pedestrians walk the sidewalks. Some cars are parked; others follow road loops. The player cannot walk through buildings. Driven cars stay on roads, crosswalks, and the parking lot.
+Original sunny coastal city with wide streets, downtown towers, a beach, pier, waterfront, Coast Freeway, palm trees, and traffic. Pedestrians walk the sidewalks. Some cars are parked; others follow road and freeway loops. A minimap shows the open city. The player cannot walk through buildings or into the water. Driven cars stay on roads, the freeway, crosswalks, and the parking lot.
 
 Three.js is MIT licensed.
