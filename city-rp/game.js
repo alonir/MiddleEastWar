@@ -37,9 +37,9 @@
             title: "Harbor District",
             onFoot: "On foot",
             driving: "Driving",
-            help: "WASD / arrows: move with the camera · mouse drag: look · E / Enter: enter or exit car · T: talk · Shift: jog",
+            help: "W/S or up/down: walk · A/D or left/right: turn · mouse drag: look · E / Enter: car · T: talk · Shift: jog",
             startTitle: "Harbor District",
-            startBlurb: "A fictional open coastal city in third person. Walk behind the camera, talk to pedestrians, and drive from the beachfront to downtown towers.",
+            startBlurb: "A fictional open coastal city in third person. Turn with the side keys, walk forward, talk to pedestrians, and drive from the beachfront to downtown towers.",
             startBtn: "Start walking",
             langBtn: "עברית",
             enterCar: "Press E to enter the car",
@@ -52,9 +52,9 @@
             title: "רובע הנמל",
             onFoot: "ברגל",
             driving: "נוהג",
-            help: "WASD / חצים: תנועה לפי המצלמה · גרירת עכבר: מבט · E / Enter: כניסה או יציאה מרכב · T: שיחה · Shift: ריצה",
+            help: "W/S או למעלה/למטה: הליכה · A/D או חצי צד: פנייה · גרירת עכבר: מבט · E / Enter: רכב · T: שיחה · Shift: ריצה",
             startTitle: "רובע הנמל",
-            startBlurb: "עיר חוף פתוחה במבט גוף שלישי. הולכים מאחורי המצלמה, מדברים עם הולכי רגל ונוהגים מהטיילת עד מגדלי מרכז העיר.",
+            startBlurb: "עיר חוף פתוחה במבט גוף שלישי. פונים עם מקשי הצד, הולכים קדימה, מדברים עם הולכי רגל ונוהגים מהטיילת עד מרכז העיר.",
             startBtn: "התחל ללכת",
             langBtn: "English",
             enterCar: "לחצו E כדי להיכנס לרכב",
@@ -389,7 +389,7 @@
                 walk: Math.random() * 10,
                 target: null,
                 pause: Math.random() * 1.5,
-                speed: 38 + (i % 4) * 6,
+                speed: 32 + (i % 4) * 4,
                 mesh: null,
             });
         });
@@ -545,16 +545,6 @@
         keys.delete(k);
     }
 
-    function axis() {
-        let x = 0;
-        let y = 0;
-        if (keys.has("a") || keys.has("ArrowLeft")) x -= 1;
-        if (keys.has("d") || keys.has("ArrowRight")) x += 1;
-        if (keys.has("w") || keys.has("ArrowUp")) y -= 1;
-        if (keys.has("s") || keys.has("ArrowDown")) y += 1;
-        return { x, y };
-    }
-
     function dist(a, b) {
         return Math.hypot(a.x - b.x, a.y - b.y);
     }
@@ -658,26 +648,27 @@
     }
 
     function movePlayer(dt) {
-        const { x, y } = axis();
-        if (!x && !y) {
-            player.walk *= 0.8;
+        const left = keys.has("a") || keys.has("ArrowLeft");
+        const right = keys.has("d") || keys.has("ArrowRight");
+        const up = keys.has("w") || keys.has("ArrowUp");
+        const down = keys.has("s") || keys.has("ArrowDown");
+        const turn = (left ? -1 : 0) + (right ? 1 : 0);
+        const jog = keys.has("Shift");
+        if (turn) {
+            player.dir += turn * (jog ? 2.5 : 2.15) * dt;
+        }
+        let throttle = 0;
+        if (up) throttle += 1;
+        if (down) throttle -= 1;
+        if (!throttle) {
+            player.walk *= 0.82;
             return;
         }
-        const len = Math.hypot(x, y) || 1;
-        const jog = keys.has("Shift") ? 1.55 : 1;
-        const speed = 92 * jog;
-        const lookX = -Math.cos(camYaw);
-        const lookZ = -Math.sin(camYaw);
-        const rightX = -lookZ;
-        const rightZ = lookX;
-        const forward = -y;
-        const strafe = x;
-        const moveX = (lookX * forward + rightX * strafe) / len;
-        const moveZ = (lookZ * forward + rightZ * strafe) / len;
-        const nx = player.x + moveX * speed * dt;
-        const ny = player.y + moveZ * speed * dt;
-        player.dir = Math.atan2(moveZ, moveX);
-        player.walk += dt * 10 * jog;
+        const speed = (throttle > 0 ? 64 : 36) * (jog && throttle > 0 ? 1.55 : 1);
+        const step = throttle * speed * dt;
+        const nx = player.x + Math.cos(player.dir) * step;
+        const ny = player.y + Math.sin(player.dir) * step;
+        player.walk += dt * (jog && throttle > 0 ? 13 : 8.5);
 
         if (!circleHitsSolidWorld(nx, player.y, player.r) && !hitsCar(nx, player.y, player.r, null)) {
             player.x = nx;
@@ -702,16 +693,22 @@
         const up = keys.has("w") || keys.has("ArrowUp");
         const down = keys.has("s") || keys.has("ArrowDown");
 
-        if (up) car.speed += 160 * dt;
-        else if (down) car.speed -= 140 * dt;
-        else car.speed *= Math.pow(0.18, dt);
+        if (up) car.speed += 88 * dt;
+        else if (down) {
+            if (car.speed > 6) car.speed -= 170 * dt;
+            else car.speed -= 62 * dt;
+        } else {
+            car.speed *= Math.pow(0.42, dt);
+        }
 
-        car.speed = Math.max(-70, Math.min(210, car.speed));
-        if (Math.abs(car.speed) < 4 && !up && !down) car.speed = 0;
+        car.speed = Math.max(-42, Math.min(168, car.speed));
+        if (Math.abs(car.speed) < 3 && !up && !down) car.speed = 0;
 
         const steer = (left ? -1 : 0) + (right ? 1 : 0);
-        if (steer && Math.abs(car.speed) > 6) {
-            car.angle += steer * 2.3 * dt * Math.sign(car.speed) * Math.min(1, Math.abs(car.speed) / 80);
+        if (steer && Math.abs(car.speed) > 5) {
+            const grip = Math.min(1, Math.abs(car.speed) / 70);
+            const highSpeed = Math.max(0.42, 1 - Math.abs(car.speed) / 260);
+            car.angle += steer * 1.85 * dt * Math.sign(car.speed) * grip * highSpeed;
         }
 
         const nx = car.x + Math.cos(car.angle) * car.speed * dt;
@@ -814,7 +811,7 @@
         titleLabel.textContent = copy.title;
         modeLabel.textContent = player.inCar ? copy.driving : copy.onFoot;
         helpLabel.textContent = copy.help;
-        speedLabel.textContent = player.inCar ? copy.speed(Math.round(Math.abs(player.inCar.speed) * 0.42)) : "";
+        speedLabel.textContent = player.inCar ? copy.speed(Math.round(Math.abs(player.inCar.speed) * 0.38)) : "";
 
         let prompt = "";
         if (statusTimer > 0) prompt = statusFlash;
@@ -848,6 +845,16 @@
                 else if (tile === T.BEACH) g.fillStyle = "#e6d3a3";
                 else g.fillStyle = "#8fbf62";
                 g.fillRect(col * scale, r * scale, scale, scale);
+                if (tile === T.ROAD || tile === T.HIGHWAY || tile === T.PARKING || tile === T.CROSSWALK) {
+                    g.fillStyle = "rgba(255,255,255,0.035)";
+                    for (let n = 0; n < 5; n++) {
+                        g.fillRect(col * scale + ((col * 7 + r * 3 + n * 5) % 14), r * scale + ((r * 11 + n * 3) % 14), 1.2, 1.2);
+                    }
+                }
+                if (tile === T.SIDEWALK || tile === T.PLAZA) {
+                    g.strokeStyle = "rgba(120, 108, 90, 0.18)";
+                    g.strokeRect(col * scale + 0.5, r * scale + 0.5, scale - 1, scale - 1);
+                }
                 if (tile === T.CROSSWALK) {
                     g.fillStyle = "#d9d3c5";
                     for (let i = 0; i < 3; i++) g.fillRect(col * scale + 1, r * scale + 1 + i * 2.4, scale - 2, 1.2);
@@ -934,7 +941,10 @@
         const shoeR = shoeL.clone();
         shoeL.position.set(-2, 0.7, 0.4);
         shoeR.position.set(2, 0.7, 0.4);
-        group.add(torso, head, hair, armL, armR, legL, legR, shoeL, shoeR);
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.5, 2.2, 8), skin);
+        neck.position.y = 19.4;
+        group.add(torso, neck, head, hair, armL, armR, legL, legR, shoeL, shoeR);
+        group.scale.setScalar(0.7);
         group.userData.armL = armL;
         group.userData.armR = armR;
         if (isPlayer) {
@@ -984,6 +994,7 @@
             wheels.push(wheel);
             group.add(wheel);
         });
+        group.userData.wheels = wheels;
         const lampL = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 1), lightMat);
         const lampR = lampL.clone();
         lampL.position.set(-5, 6, 16.4);
@@ -1422,6 +1433,10 @@
         for (const car of cars) {
             car.mesh.position.set(car.x, 0, car.y);
             car.mesh.rotation.y = facingYaw(car.angle);
+            const spin = (car.occupied ? car.speed : (car.parked ? 0 : car.cruise)) * 0.045;
+            if (car.mesh.userData.wheels) {
+                for (const wheel of car.mesh.userData.wheels) wheel.rotation.x += spin;
+            }
         }
     }
 
@@ -1432,11 +1447,12 @@
             let diff = followYaw - camYaw;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            camYaw += diff * Math.min(1, dt * 5.4);
+            camYaw += diff * Math.min(1, dt * 4.2);
         }
-        let distCam = player.inCar ? 132 : 58;
-        const height = player.inCar ? 32 : 18;
-        const lookY = player.inCar ? 12 : 15;
+        let distCam = player.inCar ? 138 : 62;
+        const bob = player.inCar ? 0 : Math.sin(player.walk) * 0.55;
+        const height = (player.inCar ? 30 : 17) + bob;
+        const lookY = player.inCar ? 12 : 14;
         const shoulder = player.inCar ? 0 : 7;
         const rightX = Math.sin(camYaw);
         const rightZ = -Math.cos(camYaw);
