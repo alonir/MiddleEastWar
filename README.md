@@ -1,15 +1,5 @@
 # MiddleEastWar
 
-## Harbor District city roleplay
-
-A separate 3D browser game lives in `city-rp/`. It is an original sunny coastal city and does not use the war-game server.
-
-```bash
-python3 -m http.server 8765 --bind 127.0.0.1 --directory city-rp
-```
-
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). W/S walk forward or back, A/D strafe left or right, E or Enter to enter or exit a nearby car, T to talk.
-
 ## Get all modules (install dependencies)
 
 ```bash
