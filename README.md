@@ -8,7 +8,7 @@ A separate 3D browser game lives in `city-rp/`. It is an original sunny coastal 
 python3 -m http.server 8765 --bind 127.0.0.1 --directory city-rp
 ```
 
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). W/S or up/down to walk, A/D or left/right to turn, E or Enter to enter or exit a nearby car, T to talk.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). WASD or arrows to walk and drive, E or Enter to enter or exit a nearby car, T to talk.
 
 ## Get all modules (install dependencies)
 

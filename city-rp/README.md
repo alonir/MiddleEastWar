@@ -14,8 +14,8 @@ Then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
 
 ## Controls
 
-- **W/S** or **up/down**: walk forward or back, or accelerate and brake in a car
-- **A/D** or **left/right**: turn on foot, or steer in a car
+- **WASD** or **arrow keys**: walk, or drive after entering a car
+- **A/D** or **left/right**: strafe on foot, or steer in a car
 - **Mouse drag**: look around
 - **Shift**: jog
 - **E** or **Enter**: enter a nearby car, or exit the current car

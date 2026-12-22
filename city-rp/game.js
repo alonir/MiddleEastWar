@@ -37,9 +37,9 @@
             title: "Harbor District",
             onFoot: "On foot",
             driving: "Driving",
-            help: "W/S or up/down: walk · A/D or left/right: turn · mouse drag: look · E / Enter: car · T: talk · Shift: jog",
+            help: "WASD / arrows: move · A/D or left/right: steer in a car · mouse drag: look · E / Enter: car · T: talk · Shift: jog",
             startTitle: "Harbor District",
-            startBlurb: "A fictional open coastal city in third person. Turn with the side keys, walk forward, talk to pedestrians, and drive from the beachfront to downtown towers.",
+            startBlurb: "A fictional open coastal city in third person. Walk with WASD, talk to pedestrians, and drive from the beachfront to downtown towers.",
             startBtn: "Start walking",
             langBtn: "עברית",
             enterCar: "Press E to enter the car",
@@ -52,9 +52,9 @@
             title: "רובע הנמל",
             onFoot: "ברגל",
             driving: "נוהג",
-            help: "W/S או למעלה/למטה: הליכה · A/D או חצי צד: פנייה · גרירת עכבר: מבט · E / Enter: רכב · T: שיחה · Shift: ריצה",
+            help: "WASD / חצים: תנועה · A/D או חצי צד: היגוי ברכב · גרירת עכבר: מבט · E / Enter: רכב · T: שיחה · Shift: ריצה",
             startTitle: "רובע הנמל",
-            startBlurb: "עיר חוף פתוחה במבט גוף שלישי. פונים עם מקשי הצד, הולכים קדימה, מדברים עם הולכי רגל ונוהגים מהטיילת עד מרכז העיר.",
+            startBlurb: "עיר חוף פתוחה במבט גוף שלישי. הולכים עם WASD, מדברים עם הולכי רגל ונוהגים מהטיילת עד מרכז העיר.",
             startBtn: "התחל ללכת",
             langBtn: "English",
             enterCar: "לחצו E כדי להיכנס לרכב",
@@ -530,19 +530,26 @@
     }
 
     function keyDown(e) {
-        const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-        keys.add(k);
-        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Enter"].includes(e.key)) {
+        keys.add(e.code);
+        if (e.key.length === 1) keys.add(e.key.toLowerCase());
+        else keys.add(e.key);
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " ", "Enter"].includes(e.key)
+            || ["KeyW", "KeyA", "KeyS", "KeyD"].includes(e.code)) {
             e.preventDefault();
         }
         if (!running) return;
-        if (k === "e" || e.key === "Enter") tryToggleCar();
-        if (k === "t") tryTalk();
+        if (e.code === "KeyE" || e.key === "e" || e.key === "E" || e.key === "Enter") tryToggleCar();
+        if (e.code === "KeyT" || e.key === "t" || e.key === "T") tryTalk();
     }
 
     function keyUp(e) {
-        const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-        keys.delete(k);
+        keys.delete(e.code);
+        if (e.key.length === 1) keys.delete(e.key.toLowerCase());
+        else keys.delete(e.key);
+    }
+
+    function held(...names) {
+        return names.some((name) => keys.has(name));
     }
 
     function dist(a, b) {
@@ -648,27 +655,33 @@
     }
 
     function movePlayer(dt) {
-        const left = keys.has("a") || keys.has("ArrowLeft");
-        const right = keys.has("d") || keys.has("ArrowRight");
-        const up = keys.has("w") || keys.has("ArrowUp");
-        const down = keys.has("s") || keys.has("ArrowDown");
-        const turn = (left ? -1 : 0) + (right ? 1 : 0);
-        const jog = keys.has("Shift");
-        if (turn) {
-            player.dir += turn * (jog ? 2.5 : 2.15) * dt;
-        }
-        let throttle = 0;
-        if (up) throttle += 1;
-        if (down) throttle -= 1;
-        if (!throttle) {
+        const left = held("KeyA", "ArrowLeft", "a", "ArrowLeft");
+        const right = held("KeyD", "ArrowRight", "d");
+        const up = held("KeyW", "ArrowUp", "w");
+        const down = held("KeyS", "ArrowDown", "s");
+        let forward = 0;
+        let strafe = 0;
+        if (up) forward += 1;
+        if (down) forward -= 1;
+        if (right) strafe += 1;
+        if (left) strafe -= 1;
+        if (!forward && !strafe) {
             player.walk *= 0.82;
             return;
         }
-        const speed = (throttle > 0 ? 64 : 36) * (jog && throttle > 0 ? 1.55 : 1);
-        const step = throttle * speed * dt;
-        const nx = player.x + Math.cos(player.dir) * step;
-        const ny = player.y + Math.sin(player.dir) * step;
-        player.walk += dt * (jog && throttle > 0 ? 13 : 8.5);
+        const len = Math.hypot(forward, strafe) || 1;
+        const jog = held("ShiftLeft", "ShiftRight", "Shift");
+        const speed = 86 * (jog ? 1.55 : 1);
+        const lookX = -Math.cos(camYaw);
+        const lookZ = -Math.sin(camYaw);
+        const rightX = -lookZ;
+        const rightZ = lookX;
+        const moveX = (lookX * forward + rightX * strafe) / len;
+        const moveZ = (lookZ * forward + rightZ * strafe) / len;
+        const nx = player.x + moveX * speed * dt;
+        const ny = player.y + moveZ * speed * dt;
+        player.dir = Math.atan2(moveZ, moveX);
+        player.walk += dt * (jog ? 13 : 9);
 
         if (!circleHitsSolidWorld(nx, player.y, player.r) && !hitsCar(nx, player.y, player.r, null)) {
             player.x = nx;
@@ -688,27 +701,27 @@
 
     function driveCar(dt) {
         const car = player.inCar;
-        const left = keys.has("a") || keys.has("ArrowLeft");
-        const right = keys.has("d") || keys.has("ArrowRight");
-        const up = keys.has("w") || keys.has("ArrowUp");
-        const down = keys.has("s") || keys.has("ArrowDown");
+        const left = held("KeyA", "ArrowLeft", "a");
+        const right = held("KeyD", "ArrowRight", "d");
+        const up = held("KeyW", "ArrowUp", "w");
+        const down = held("KeyS", "ArrowDown", "s");
 
-        if (up) car.speed += 88 * dt;
+        if (up) car.speed += 145 * dt;
         else if (down) {
-            if (car.speed > 6) car.speed -= 170 * dt;
-            else car.speed -= 62 * dt;
+            if (car.speed > 8) car.speed -= 190 * dt;
+            else car.speed -= 80 * dt;
         } else {
-            car.speed *= Math.pow(0.42, dt);
+            car.speed *= Math.pow(0.28, dt);
         }
 
-        car.speed = Math.max(-42, Math.min(168, car.speed));
+        car.speed = Math.max(-55, Math.min(195, car.speed));
         if (Math.abs(car.speed) < 3 && !up && !down) car.speed = 0;
 
         const steer = (left ? -1 : 0) + (right ? 1 : 0);
-        if (steer && Math.abs(car.speed) > 5) {
-            const grip = Math.min(1, Math.abs(car.speed) / 70);
-            const highSpeed = Math.max(0.42, 1 - Math.abs(car.speed) / 260);
-            car.angle += steer * 1.85 * dt * Math.sign(car.speed) * grip * highSpeed;
+        if (steer && Math.abs(car.speed) > 2) {
+            const grip = Math.min(1, Math.abs(car.speed) / 48);
+            const highSpeed = Math.max(0.5, 1 - Math.abs(car.speed) / 280);
+            car.angle += steer * 2.15 * dt * Math.sign(car.speed) * grip * highSpeed;
         }
 
         const nx = car.x + Math.cos(car.angle) * car.speed * dt;
@@ -1393,6 +1406,10 @@
         }
 
         player.mesh = makePerson("#1f4e79", "#243044", true);
+        const playerTag = makeLabelSprite("jorje", "#f4d35e");
+        playerTag.position.y = 32;
+        playerTag.scale.set(30, 8, 1);
+        player.mesh.add(playerTag);
         scene.add(player.mesh);
 
         for (const npc of npcs) {
@@ -1443,11 +1460,13 @@
     function updateCamera(dt) {
         const focus = player.inCar || player;
         const followYaw = (player.inCar ? player.inCar.angle : player.dir) + Math.PI;
-        if (!dragging) {
+        const strafing = !player.inCar && (held("KeyA", "ArrowLeft", "a") || held("KeyD", "ArrowRight", "d"))
+            && !held("KeyW", "ArrowUp", "w");
+        if (!dragging && !strafing) {
             let diff = followYaw - camYaw;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            camYaw += diff * Math.min(1, dt * 4.2);
+            camYaw += diff * Math.min(1, dt * 4.6);
         }
         let distCam = player.inCar ? 138 : 62;
         const bob = player.inCar ? 0 : Math.sin(player.walk) * 0.55;
@@ -1543,7 +1562,7 @@
         const car = nearbyCar();
         return {
             running,
-            player: { x: player.x, y: player.y, dir: player.dir, inCar: !!player.inCar },
+            player: { x: player.x, y: player.y, dir: player.dir, inCar: !!player.inCar, name: "jorje" },
             camYaw,
             nearbyNpc: npc ? { name: npc.name, dist: dist(player, npc) } : null,
             nearbyCar: car ? { name: car.name, dist: dist(player.inCar || player, car), parked: car.parked } : null,
