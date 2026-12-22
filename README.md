@@ -1,5 +1,15 @@
 # MiddleEastWar
 
+## Solara open-city game
+
+An original 3D coastal city game lives in `city-rp/`. Serve that folder and open it in a browser:
+
+```bash
+python3 -m http.server 8765 --bind 127.0.0.1 --directory city-rp
+```
+
+Then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
+
 ## Get all modules (install dependencies)
 
 ```bash

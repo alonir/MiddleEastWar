@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Solara — Open City</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%231b3a4b'/><circle cx='8' cy='8' r='4' fill='%23f0c36a'/></svg>">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="game-shell">
+        <header id="hud">
+            <div class="hud-left">
+                <strong id="title-label">Solara</strong>
+                <span id="mode-label">On foot</span>
+            </div>
+            <div class="hud-center" id="prompt-label" aria-live="polite"></div>
+            <div class="hud-right">
+                <span id="speed-label"></span>
+                <button type="button" id="lang-btn" aria-label="Switch language">עברית</button>
+            </div>
+        </header>
+        <canvas id="game" tabindex="0"></canvas>
+        <footer id="help-bar">
+            <span id="help-label">Mouse: look · W/S: forward/back · A/D: left/right · E: car · T: talk · Shift: jog</span>
+        </footer>
+        <canvas id="minimap" width="168" height="168" aria-label="City minimap"></canvas>
+    </div>
+
+    <div id="start-overlay">
+        <div class="panel">
+            <h1 id="start-title">Solara</h1>
+            <p id="start-blurb">An original open coastal city. Walk the streets, talk to people, and drive.</p>
+            <ul id="start-controls">
+                <li>Mouse — look on foot, steer while driving</li>
+                <li><kbd>W</kbd>/<kbd>S</kbd> — walk or drive forward and back</li>
+                <li><kbd>A</kbd>/<kbd>D</kbd> — strafe or steer</li>
+                <li><kbd>E</kbd> / <kbd>Enter</kbd> — enter or exit a car</li>
+                <li><kbd>T</kbd> — talk</li>
+                <li><kbd>Shift</kbd> — jog</li>
+            </ul>
+            <button type="button" id="start-btn">Start walking</button>
+        </div>
+    </div>
+
+    <div id="talk-box" hidden>
+        <div class="talk-name" id="talk-name"></div>
+        <div class="talk-line" id="talk-line"></div>
+    </div>
+
+    <script src="vendor/three.min.js"></script>
+    <script src="game.js"></script>
+</body>
+</html>
