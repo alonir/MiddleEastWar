@@ -37,9 +37,9 @@
             title: "Harbor District",
             onFoot: "On foot",
             driving: "Driving",
-            help: "WASD / arrows: move · A/D or left/right: steer in a car · mouse drag: look · E / Enter: car · T: talk · Shift: jog",
+            help: "W/S: forward/back · A/D: left/right · mouse drag: look · E / Enter: car · T: talk · Shift: jog",
             startTitle: "Harbor District",
-            startBlurb: "A fictional open coastal city in third person. Walk with WASD, talk to pedestrians, and drive from the beachfront to downtown towers.",
+            startBlurb: "A fictional open coastal city in third person. Strafe left and right, walk forward and back, talk to pedestrians, and drive.",
             startBtn: "Start walking",
             langBtn: "עברית",
             enterCar: "Press E to enter the car",
@@ -52,9 +52,9 @@
             title: "רובע הנמל",
             onFoot: "ברגל",
             driving: "נוהג",
-            help: "WASD / חצים: תנועה · A/D או חצי צד: היגוי ברכב · גרירת עכבר: מבט · E / Enter: רכב · T: שיחה · Shift: ריצה",
+            help: "W/S: קדימה/אחורה · A/D: שמאלה/ימינה · גרירת עכבר: מבט · E / Enter: רכב · T: שיחה · Shift: ריצה",
             startTitle: "רובע הנמל",
-            startBlurb: "עיר חוף פתוחה במבט גוף שלישי. הולכים עם WASD, מדברים עם הולכי רגל ונוהגים מהטיילת עד מרכז העיר.",
+            startBlurb: "עיר חוף פתוחה במבט גוף שלישי. זזים ימינה ושמאלה, הולכים קדימה ואחורה, מדברים עם הולכי רגל ונוהגים.",
             startBtn: "התחל ללכת",
             langBtn: "English",
             enterCar: "לחצו E כדי להיכנס לרכב",
@@ -572,7 +572,7 @@
     function nearbyCar() {
         const origin = player.inCar || player;
         let best = null;
-        let bestD = 46;
+        let bestD = 58;
         for (const car of cars) {
             if (player.inCar && car !== player.inCar) continue;
             const d = dist(origin, car);
@@ -671,7 +671,7 @@
         }
         const len = Math.hypot(forward, strafe) || 1;
         const jog = held("ShiftLeft", "ShiftRight", "Shift");
-        const speed = 86 * (jog ? 1.55 : 1);
+        const speed = 92 * (jog ? 1.55 : 1);
         const lookX = -Math.cos(camYaw);
         const lookZ = -Math.sin(camYaw);
         const rightX = -lookZ;
@@ -680,7 +680,7 @@
         const moveZ = (lookZ * forward + rightZ * strafe) / len;
         const nx = player.x + moveX * speed * dt;
         const ny = player.y + moveZ * speed * dt;
-        player.dir = Math.atan2(moveZ, moveX);
+        player.dir = Math.atan2(lookZ, lookX);
         player.walk += dt * (jog ? 13 : 9);
 
         if (!circleHitsSolidWorld(nx, player.y, player.r) && !hitsCar(nx, player.y, player.r, null)) {
@@ -706,22 +706,23 @@
         const up = held("KeyW", "ArrowUp", "w");
         const down = held("KeyS", "ArrowDown", "s");
 
-        if (up) car.speed += 145 * dt;
+        if (up) car.speed += 170 * dt;
         else if (down) {
-            if (car.speed > 8) car.speed -= 190 * dt;
-            else car.speed -= 80 * dt;
+            if (car.speed > 8) car.speed -= 210 * dt;
+            else car.speed -= 90 * dt;
         } else {
-            car.speed *= Math.pow(0.28, dt);
+            car.speed *= Math.pow(0.22, dt);
         }
 
-        car.speed = Math.max(-55, Math.min(195, car.speed));
+        car.speed = Math.max(-60, Math.min(210, car.speed));
         if (Math.abs(car.speed) < 3 && !up && !down) car.speed = 0;
 
         const steer = (left ? -1 : 0) + (right ? 1 : 0);
-        if (steer && Math.abs(car.speed) > 2) {
-            const grip = Math.min(1, Math.abs(car.speed) / 48);
-            const highSpeed = Math.max(0.5, 1 - Math.abs(car.speed) / 280);
-            car.angle += steer * 2.15 * dt * Math.sign(car.speed) * grip * highSpeed;
+        if (steer && (Math.abs(car.speed) > 1 || up || down)) {
+            const moving = Math.abs(car.speed) > 1 ? Math.sign(car.speed) : (down ? -1 : 1);
+            const grip = Math.min(1, Math.max(0.35, Math.abs(car.speed) / 40));
+            const highSpeed = Math.max(0.55, 1 - Math.abs(car.speed) / 300);
+            car.angle += steer * 2.35 * dt * moving * grip * highSpeed;
         }
 
         const nx = car.x + Math.cos(car.angle) * car.speed * dt;
@@ -729,8 +730,14 @@
         if (canDriveAt(nx, ny, car)) {
             car.x = nx;
             car.y = ny;
+        } else if (canDriveAt(nx, car.y, car)) {
+            car.x = nx;
+            car.speed *= 0.92;
+        } else if (canDriveAt(car.x, ny, car)) {
+            car.y = ny;
+            car.speed *= 0.92;
         } else {
-            car.speed *= 0.2;
+            car.speed *= 0.35;
             flash(t().needRoad);
         }
         player.x = car.x;
@@ -1459,14 +1466,15 @@
 
     function updateCamera(dt) {
         const focus = player.inCar || player;
-        const followYaw = (player.inCar ? player.inCar.angle : player.dir) + Math.PI;
-        const strafing = !player.inCar && (held("KeyA", "ArrowLeft", "a") || held("KeyD", "ArrowRight", "d"))
-            && !held("KeyW", "ArrowUp", "w");
-        if (!dragging && !strafing) {
+        if (!player.inCar && !dragging) {
+            player.dir = Math.atan2(-Math.sin(camYaw), -Math.cos(camYaw));
+        }
+        if (player.inCar && !dragging) {
+            const followYaw = player.inCar.angle + Math.PI;
             let diff = followYaw - camYaw;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            camYaw += diff * Math.min(1, dt * 4.6);
+            camYaw += diff * Math.min(1, dt * 5.2);
         }
         let distCam = player.inCar ? 138 : 62;
         const bob = player.inCar ? 0 : Math.sin(player.walk) * 0.55;
@@ -1487,11 +1495,12 @@
             focus.y + Math.sin(camYaw) * distCam * Math.cos(camPitch) + rightZ * shoulder
         );
         const ahead = player.inCar ? 34 : 22;
-        const face = player.inCar ? player.inCar.angle : player.dir;
+        const lookX = player.inCar ? Math.cos(player.inCar.angle) : -Math.cos(camYaw);
+        const lookZ = player.inCar ? Math.sin(player.inCar.angle) : -Math.sin(camYaw);
         viewCam.lookAt(
-            focus.x + Math.cos(face) * ahead + rightX * shoulder * 0.35,
+            focus.x + lookX * ahead + rightX * shoulder * 0.35,
             lookY,
-            focus.y + Math.sin(face) * ahead + rightZ * shoulder * 0.35
+            focus.y + lookZ * ahead + rightZ * shoulder * 0.35
         );
         if (player.inCar) {
             viewCam.fov = 64 + Math.min(10, Math.abs(player.inCar.speed) * 0.04);
