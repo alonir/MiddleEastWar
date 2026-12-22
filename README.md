@@ -2,7 +2,7 @@
 
 ## Harbor District city roleplay
 
-A separate browser game lives in `city-rp/`. It does not use the war-game server.
+A separate 3D browser game lives in `city-rp/`. It does not use the war-game server.
 
 ```bash
 python3 -m http.server 8765 --bind 127.0.0.1 --directory city-rp

@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Harbor District — City Roleplay</title>
+    <title>Harbor District — 3D City Roleplay</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%233a3f44'/><rect x='6' y='0' width='4' height='16' fill='%23d9d3c5'/></svg>">
     <link rel="stylesheet" href="style.css">
 </head>
@@ -20,18 +20,19 @@
                 <button type="button" id="lang-btn" aria-label="Switch language">עברית</button>
             </div>
         </header>
-        <canvas id="game" width="960" height="640" tabindex="0"></canvas>
+        <canvas id="game" tabindex="0"></canvas>
         <footer id="help-bar">
-            <span id="help-label">WASD / arrows: walk · E / Enter: enter or exit car · T: talk · Shift: jog</span>
+            <span id="help-label">WASD / arrows: walk · mouse drag: look · E / Enter: enter or exit car · T: talk · Shift: jog</span>
         </footer>
     </div>
 
     <div id="start-overlay">
         <div class="panel">
             <h1 id="start-title">Harbor District</h1>
-            <p id="start-blurb">A fictional downtown you can walk, talk, and drive through. Stay on sidewalks and streets. Buildings are solid.</p>
+            <p id="start-blurb">A fictional 3D downtown you can walk, talk, and drive through. Stay on sidewalks and streets. Buildings are solid.</p>
             <ul id="start-controls">
                 <li><kbd>WASD</kbd> / <kbd>Arrows</kbd> — walk or drive</li>
+                <li>Mouse drag — look around</li>
                 <li><kbd>E</kbd> / <kbd>Enter</kbd> — enter or exit a nearby car</li>
                 <li><kbd>T</kbd> — talk to a nearby pedestrian</li>
                 <li><kbd>Shift</kbd> — jog</li>
@@ -45,6 +46,7 @@
         <div class="talk-line" id="talk-line"></div>
     </div>
 
+    <script src="vendor/three.min.js"></script>
     <script src="game.js"></script>
 </body>
 </html>

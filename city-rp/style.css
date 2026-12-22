@@ -75,12 +75,15 @@ html, body {
 
 #game {
     display: block;
-    width: min(100vw, 1280px);
-    height: auto;
-    margin: 0 auto;
-    background: #2a3330;
+    width: 100%;
+    height: calc(100vh - 88px);
+    background: #87a0b8;
     outline: none;
-    cursor: crosshair;
+    cursor: grab;
+}
+
+#game:active {
+    cursor: grabbing;
 }
 
 #start-overlay {
